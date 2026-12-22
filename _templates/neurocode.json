@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "identity": "AI-First, NeuroForge-Assisted",
+  "map": "MAP.md",
+  "artifacts": {
+    "state": ".neuroforge/state.json",
+    "memory": ".neuroforge/memory",
+    "missions": ".neuroforge/missions",
+    "evidence": ".neuroforge/evidence"
+  }
+}

@@ -1,0 +1,25 @@
+---
+id: NF-ROUTING
+type: routing
+title: Request routing table
+description: Bilingual signals, mode hints and map IDs selected for a request.
+tags: [routing, intake]
+---
+# Request routing
+
+The runtime reads this table as the live routing source. Add a row to teach NeuroForge v2 a new route; do not duplicate playbook content here.
+
+| Signals | Mode hint | Maps |
+|---|---|---|
+| plan, design, architecture, feature, implement, improve, rewrite, refactor, build, fix feature, معماری, طراحی, قابلیت, پیاده, بازنویسی, بهبود, بساز | full_engineering | `NF-03`, `NF-04`, `NF-05`, `NF-06` |
+| bug, error, crash, fail, traceback, debug, root cause, regression, باگ, خطا, کرش, رفع, دیباگ, کار نمی‌کند | debug | `NF-07`, `NF-03`, `NF-05`, `NF-06` |
+| report, review, inspect, status, audit, explain, read-only, گزارش, بررسی, وضعیت, بازبینی, تحلیل کن | report | `NF-04`, `NF-08`, `NF-10` |
+| security, secret, auth, permission, vulnerability, امنیت, رمز, توکن, آسیب‌پذیری, احراز هویت | any | `NF-05`, `NF-06`, `NF-08` |
+| frontend, ui, ux, css, react, page, responsive, accessibility, رابط کاربری, صفحه, فرانت, ظاهر | any | `NF-05`, `NF-06`, `NF-08` |
+| api, backend, database, sql, model, migration, بک‌اند, دیتابیس, وب‌سرویس, مهاجرت | any | `NF-04`, `NF-05`, `NF-08` |
+| test, verify, quality, coverage, check, تست, تایید, تأیید, تضمین کیفیت, بررسی نهایی | any | `NF-06`, `NF-05` |
+| deploy, release, capacity, cost, runbook, infrastructure, استقرار, انتشار, هزینه, ظرفیت, سرور | any | `NF-06`, `NF-08`, `NF-11` |
+| product, requirements, ecommerce, store, cafe, restaurant, fintech, payment, booking, crm, booking, محصول, فروشگاه, کافه, رستوران, پرداخت, رزرو, نیازمندی | any | `NF-03`, `NF-08`, `NF-09` |
+| memory, decision, adr, handover, remember, حافظه, تصمیم, تحویل, ثبت کن | any | `NF-10` |
+| research, compare technology, new idea, benchmark, تحقیق, فناوری, مقایسه, ایده | any | `NF-08`, `NF-11` |
+| studio, mcp, cli, integration, compatibility, کاپیلبیلیتی, استودیو, اتصال | any | `NF-12`, `NF-13` |

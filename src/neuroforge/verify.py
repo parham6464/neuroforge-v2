@@ -1,0 +1,234 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .security import security_scan
+
+DEFAULT_TIMEOUT = 300
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _decode(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            return raw.decode("utf-8", errors="replace")
+        except Exception:
+            return str(raw)
+
+
+def _preview(text: str, limit: int = 2200) -> str:
+    clean = (text or "").replace("\r\n", "\n").rstrip()
+    return clean if len(clean) <= limit else clean[-limit:]
+
+
+def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
+    started = time.perf_counter()
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    try:
+        completed = subprocess.run(command, cwd=str(cwd), env=env, capture_output=True, timeout=timeout, shell=True)
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        stdout = _decode(completed.stdout)
+        stderr = _decode(completed.stderr)
+        return {
+            "status": "passed" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
+            "duration_ms": duration_ms,
+            "stdout_preview": _preview(stdout),
+            "stderr_preview": _preview(stderr),
+        }
+    except subprocess.TimeoutExpired as exc:
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        out = _decode(exc.stdout or b"")
+        err = _decode(exc.stderr or b"")
+        return {
+            "status": "failed",
+            "exit_code": -1,
+            "duration_ms": duration_ms,
+            "stdout_preview": _preview(out),
+            "stderr_preview": _preview((err + f"\nTimed out after {timeout}s").strip()),
+        }
+    except OSError as exc:
+        return {
+            "status": "failed",
+            "exit_code": -1,
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+            "stdout_preview": "",
+            "stderr_preview": f"Could not start command: {type(exc).__name__}: {exc}",
+        }
+
+
+def _discover_test_command(project: Path) -> str | None:
+    py_tests = list(project.rglob("test_*.py")) + list(project.rglob("*_test.py"))
+    py_tests = [p for p in py_tests if not any(part in {".venv", "venv", "node_modules", ".git", ".neuroforge"} for part in p.parts)]
+    if py_tests:
+        return f'"{sys.executable}" -m pytest -q'
+    pkg = project / "package.json"
+    if pkg.is_file():
+        try:
+            data = json.loads(pkg.read_text(encoding="utf-8"))
+            script = str((data.get("scripts") or {}).get("test") or "").strip()
+            if script and "no test specified" not in script.lower():
+                return "npm test"
+        except Exception:
+            pass
+    return None
+
+
+def _check_url(url: str, timeout: int = 20) -> dict[str, Any]:
+    started = time.perf_counter()
+    if not re.match(r"^https?://", url or "", re.I):
+        return {"status": "failed", "reason": "URL must start with http:// or https://", "duration_ms": 0}
+    request = urllib.request.Request(url, headers={"User-Agent": "NeuroForge-v2-QualityGate/2.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read(400_000)
+            code = int(getattr(response, "status", 0) or response.getcode() or 0)
+            content_type = str(response.headers.get("Content-Type") or "")
+            text = body.decode("utf-8", errors="replace")
+            title = ""
+            match = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
+            if match:
+                title = re.sub(r"\s+", " ", match.group(1)).strip()[:160]
+            passed = 200 <= code < 400 and len(body) > 0
+            return {
+                "status": "passed" if passed else "failed",
+                "http_status": code,
+                "content_type": content_type,
+                "title": title,
+                "bytes": len(body),
+                "duration_ms": int((time.perf_counter() - started) * 1000),
+                "reason": "HTTP smoke reachable" if passed else f"HTTP status {code}",
+                "note": "This is an HTTP smoke check, not a full browser rendering/console audit.",
+            }
+    except urllib.error.HTTPError as exc:
+        return {"status": "failed", "http_status": int(exc.code), "reason": f"HTTP {exc.code}", "duration_ms": int((time.perf_counter() - started) * 1000)}
+    except Exception as exc:
+        return {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"[:300], "duration_ms": int((time.perf_counter() - started) * 1000)}
+
+
+def run_verify(
+    project_path: str | Path,
+    *,
+    label: str = "verify",
+    test_cmd: str | None = None,
+    lint_cmd: str | None = None,
+    url: str | None = None,
+    auto_discover: bool = False,
+    timeout: int = DEFAULT_TIMEOUT,
+    skip_security: bool = False,
+) -> dict[str, Any]:
+    project = Path(project_path).expanduser().resolve()
+    if not project.is_dir():
+        raise FileNotFoundError(f"Project directory not found: {project}")
+    started_at = _now()
+    started = time.perf_counter()
+    checks: list[dict[str, Any]] = []
+    commands: dict[str, Any] = {}
+
+    effective_test = (test_cmd or "").strip()
+    if not effective_test and auto_discover:
+        effective_test = _discover_test_command(project) or ""
+    if effective_test:
+        result = _run_command(effective_test, project, timeout=timeout)
+        checks.append({"name": "tests", "required": True, "status": result["status"], "command": effective_test, "exit_code": result["exit_code"], "duration_ms": result["duration_ms"], "reason": "tests passed" if result["status"] == "passed" else "test command failed"})
+        commands["tests"] = {"command": effective_test, **result}
+    else:
+        checks.append({"name": "tests", "required": True, "status": "not_run", "exit_code": None, "duration_ms": 0, "reason": "No test command supplied or auto-discovered; required evidence is missing."})
+
+    if (lint_cmd or "").strip():
+        lint_command = str(lint_cmd).strip()
+        result = _run_command(lint_command, project, timeout=timeout)
+        checks.append({"name": "lint", "required": True, "status": result["status"], "command": lint_command, "exit_code": result["exit_code"], "duration_ms": result["duration_ms"], "reason": "lint passed" if result["status"] == "passed" else "lint command failed"})
+        commands["lint"] = {"command": lint_command, **result}
+
+    if (url or "").strip():
+        url_result = _check_url(str(url).strip())
+        checks.append({"name": "url_smoke", "required": True, **url_result})
+        commands["url_smoke"] = url_result
+
+    findings: list[dict[str, Any]] = []
+    if skip_security:
+        checks.append({"name": "static_security_scan", "required": True, "status": "skipped", "reason": "Skipped by explicit caller option; completion remains incomplete."})
+    else:
+        sec = security_scan(project)
+        findings = sec["findings"]
+        high = int(sec["high_or_critical"])
+        checks.append(
+            {
+                "name": "static_security_scan",
+                "required": True,
+                "status": "failed" if high else "passed",
+                "reason": f"{len(findings)} finding(s), {high} high/critical" + ("" if high else "; no high/critical pattern found"),
+                "findings_count": len(findings),
+                "high_or_critical": high,
+            }
+        )
+
+    if any(check["required"] and check["status"] == "failed" for check in checks):
+        status = "FAIL"
+        failed_names = [check["name"] for check in checks if check["required"] and check["status"] == "failed"]
+        summary = f"Failed required check(s): {', '.join(failed_names)}"
+    elif any(check["required"] and check["status"] != "passed" for check in checks):
+        status = "INCOMPLETE"
+        missing = [check["name"] for check in checks if check["required"] and check["status"] != "passed"]
+        summary = f"Missing/incomplete required evidence: {', '.join(missing)}"
+    else:
+        status = "PASS"
+        summary = "All required checks ran and passed; no high/critical static security finding."
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    evidence_dir = project / ".neuroforge" / "evidence"
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", label or "verify").strip("-") or "verify"
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    evidence_file = evidence_dir / f"{safe_label}-{stamp}-{os.getpid()}.json"
+    payload: dict[str, Any] = {
+        "engine": "neuroforge-v2-icm",
+        "engine_version": __version__,
+        "identity": "AI-First, NeuroForge-Assisted",
+        "label": safe_label,
+        "project": str(project),
+        "started_at": started_at,
+        "finished_at": _now(),
+        "duration_ms": duration_ms,
+        "status": status,
+        "ok": status == "PASS",
+        "gate": {"status": status, "summary": summary, "checks": checks},
+        "checks": checks,
+        "commands": commands,
+        "findings": findings,
+        "security": {"findings_count": len(findings), "high_or_critical": sum(1 for f in findings if f.get("severity") in {"critical", "high"})},
+        "exit_code": 0 if status == "PASS" else (1 if status == "FAIL" else 2),
+        "evidence_file": str(evidence_file),
+        "note": "A required missing/skipped check is INCOMPLETE, never PASS. Browser checks are an HTTP smoke unless a real browser audit was run separately.",
+    }
+    evidence_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    state_path = project / ".neuroforge" / "state.json"
+    if state_path.is_file():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            state["last_gate"] = status
+            state["last_evidence"] = str(evidence_file)
+            state["updated_at"] = _now()
+            state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+    return payload

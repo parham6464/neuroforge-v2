@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from . import IDENTITY, __version__
+from .analyzer import scan_project
+from .domains import discover_requirements
+from .paths import workspace_root
+from .workspace import normalize_text, one_job, select_route, steering_context
+
+MAX_STEPS = 7
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _mode_reason(text: str, mode: str) -> str:
+    norm = normalize_text(text)
+    if mode == "report":
+        return "Request asks for inspection/report/status without changing the project."
+    if mode == "debug":
+        return "Request names a failure/bug/debugging outcome; reproduce and find root cause first."
+    if any(word in norm for word in ("rewrite", "refactor", "feature", "implement", "improve", "بازنویسی", "قابلیت", "پیاده", "بهبود")):
+        return "Request asks for engineering change/improvement; use the full checked workflow."
+    return "Default full-engineering mode: plan, change, verify with real evidence."
+
+
+def _candidate_files(text: str) -> list[str]:
+    found: list[str] = []
+    for match in re.finditer(r"(?<![\w/])([\w./\\-]+\.(?:py|ts|tsx|js|jsx|json|yaml|yml|toml|md|dart|go|rs|java|kt|css|html|sql|sh|ps1))", text):
+        value = match.group(1).replace("\\", "/")
+        if value not in found:
+            found.append(value)
+    return found[:20]
+
+
+def _acceptance(mode: str) -> list[str]:
+    if mode == "report":
+        return [
+            "Every finding cites a source file/line or an executed read-only command.",
+            "No project files are modified; assumptions and unknowns are labeled.",
+            "Recommended next actions are concrete and prioritize verified risks.",
+        ]
+    if mode == "debug":
+        return [
+            "The bug is reproduced with a failing check before the fix and passes after it.",
+            "The root cause is explained and locked with a regression test.",
+            "Existing behavior outside the fix remains intact; Quality Gate returns PASS.",
+        ]
+    return [
+        "The requested behavior is implemented in the smallest coherent change.",
+        "Relevant automated tests cover the new behavior and existing suite remains green.",
+        "Fresh verification evidence (tests, and browser/database when relevant) exists; Quality Gate returns PASS.",
+        "Final report states verified facts, skipped checks and remaining risks honestly.",
+    ]
+
+
+def _risks(mode: str, route: dict[str, Any], domains: list[dict[str, Any]]) -> list[str]:
+    risks = [
+        "Scope creep: read only the selected route cards and preserve behavior outside the requested change.",
+        "Static scan limits: JS/TS/Dart symbols are lexical and dynamic imports or external consumers can be missed.",
+        "False completion: the plan is advisory until a fresh Quality Gate passes with real evidence.",
+    ]
+    if mode == "debug":
+        risks.insert(0, "Fixing a symptom: do not change code until the failure is reproduced and one cause is supported by evidence.")
+    if mode == "report":
+        risks.insert(0, "Read-only boundary: do not edit project files while inspecting.")
+    if any(item.get("domain") in {"payments_fintech", "ecommerce", "booking_reservation"} for item in domains):
+        risks.append("Money/booking integrity: duplicate submissions, callbacks and concurrent stock/slot updates need explicit tests.")
+    if any(item["id"] in {"NF-05", "NF-06"} for item in route["maps"]):
+        risks.append("Verification gap: browser/database/security checks may be missing if only unit tests are run.")
+    return risks
+
+
+def build_plan(project_path: str | Path, request: str, mode: str | None = None, *, command: str = "plan") -> dict[str, Any]:
+    project = Path(project_path).expanduser().resolve()
+    if not project.is_dir():
+        raise FileNotFoundError(f"Project directory not found: {project}")
+    text = str(request or "").strip() or "Inspect this project and recommend the smallest safe next step."
+    route = select_route(text, mode)
+    scanned = scan_project(project)
+    analysis = scanned["public"]
+    root = workspace_root()
+    domain_result = discover_requirements(project, text, root=root)
+    steps: list[dict[str, Any]] = []
+    for item in route["maps"]:
+        if item["id"] in {"NF-00", "NF-01"}:
+            continue
+        job = one_job(Path(item["path"]))
+        steps.append(
+            {
+                "order": len(steps) + 1,
+                "title": f"{item['id']} · {item['area']}",
+                "description": f"Open `{item['file']}`. {job}",
+                "map": item["id"],
+                "path": item["file"],
+                "done_when": item["check"],
+            }
+        )
+        if len(steps) >= MAX_STEPS:
+            break
+    if not any(step["map"] == "NF-06" for step in steps) and route["mode"] != "report":
+        final_map = next((m for m in route["maps"] if m["id"] == "NF-06"), None)
+        if final_map:
+            steps = steps[: MAX_STEPS - 1] + [
+                {
+                    "order": MAX_STEPS,
+                    "title": "NF-06 · Verification and Quality Gate",
+                    "description": f"Open `{final_map['file']}`. {one_job(Path(final_map['path']))}",
+                    "map": "NF-06",
+                    "path": final_map["file"],
+                    "done_when": final_map["check"],
+                }
+            ]
+    for index, step in enumerate(steps, start=1):
+        step["order"] = index
+    acceptance = _acceptance(route["mode"])
+    risks = _risks(route["mode"], route, domain_result["domains"])
+    requirements = domain_result["requirements"]
+    steering = steering_context(text, route["mode"], root)
+    blueprint = {
+        "goal": text,
+        "mode": route["mode"],
+        "steps": steps,
+        "affected_files": _candidate_files(text),
+        "acceptance_criteria": acceptance,
+        "risks": risks,
+        "rollback": "Keep the change isolated and revert it if a required check fails; never widen scope to hide a failure.",
+        "open_questions": [item["title"] for item in requirements if item["category"] == "essential" and item["coverage"] == "missing"][:3],
+    }
+    plan = {
+        "ok": True,
+        "run_id": f"nf2-{int(datetime.now(UTC).timestamp() * 1000)}",
+        "generated_at": _now(),
+        "engine": "neuroforge-v2-icm",
+        "engine_version": __version__,
+        "identity": IDENTITY,
+        "command": command,
+        "project": str(project),
+        "project_name": project.name,
+        "mode": route["mode"],
+        "request": text,
+        "language": route["language"],
+        "intent": {"mode": route["mode"], "confidence": 0.8, "reason": _mode_reason(text, route["mode"]), "language": route["language"]},
+        "blueprint": blueprint,
+        "overview": {
+            "summary": analysis["overview"]["summary"],
+            "file_count": analysis["overview"]["file_count"],
+            "symbol_count": analysis["overview"]["symbol_count"],
+            "edge_count": analysis["overview"]["edge_count"],
+            "test_file_count": analysis["overview"]["test_file_count"],
+            "stack": analysis["architecture"]["stack"],
+        },
+        "architecture": analysis["architecture"],
+        "discovered_requirements": requirements,
+        "domains": domain_result["domains"],
+        "route": {
+            "master_map": str(root / "MAP.md"),
+            "maps": [{"id": m["id"], "area": m["area"], "file": m["file"], "read_when": m["read_when"], "check": m["check"]} for m in route["maps"]],
+            "matched_signals": route["matched_routes"],
+        },
+        "steering": {"pack": steering, "read_order": [m["file"] for m in route["maps"]]},
+        "risks": risks,
+        "findings": [],
+        "evidence": [],
+        "gate": {
+            "status": "INCOMPLETE",
+            "summary": "No verification evidence has been executed for this plan. Run the route checks and `neuroforge verify` before calling work complete.",
+            "checks": [],
+        },
+    }
+    return plan
+
+
+def plan_summary_text(plan: dict[str, Any]) -> str:
+    bp = plan.get("blueprint") or {}
+    lines = [
+        f"NeuroForge v2 plan · mode={plan.get('mode')} · engine={plan.get('engine_version')}",
+        f"Goal: {bp.get('goal')}",
+        f"Project: {plan.get('project')}",
+        f"Scan: {plan.get('overview', {}).get('summary')}",
+        "",
+        "Steps:",
+    ]
+    for step in bp.get("steps") or []:
+        lines.append(f"{step['order']}. {step['title']} — {step['description']}")
+    lines += ["", "Acceptance criteria:"] + [f"- {item}" for item in bp.get("acceptance_criteria") or []]
+    lines += ["", "Risks:"] + [f"- {item}" for item in bp.get("risks") or []]
+    gate = plan.get("gate") or {}
+    lines += ["", f"Quality Gate: {gate.get('status')} — {gate.get('summary')}"]
+    return "\n".join(lines)

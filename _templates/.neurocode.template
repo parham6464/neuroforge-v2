@@ -1,0 +1,20 @@
+# .neurocode - project contract for NeuroForge v2
+project: "{project_name}"
+path: "{project_path}"
+version: 2
+identity: "AI-First, NeuroForge-Assisted"
+workspace_map: "MAP.md"
+created_at: "{created_at}"
+runtime: "python -m neuroforge"
+
+## Current focus
+- Goal: not set
+- Mode: full_engineering
+- Last verified gate: INCOMPLETE
+
+## Route hints
+- Analyze: `python -m neuroforge analyze --project . --json`
+- Plan: `python -m neuroforge plan --project . -- "your request"`
+- Verify: `python -m neuroforge verify --project . --label local --test-cmd "<cmd>"`
+
+This file is the human entry point. Machine state lives in `.neuroforge/`.
