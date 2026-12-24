@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, aeaf, dsi, pesm, pxi
 from .analyzer import analyze_project
 from .impact import analyze_impact
 from .memory import add_memory, search_memory
@@ -32,7 +33,23 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "verify": {
         "description": "Run real project checks and evaluate the Quality Gate. Only PASS is complete; evidence is saved under .neuroforge/evidence.",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "test_cmd": {"type": "string"}, "lint_cmd": {"type": "string"}, "url": {"type": "string"}, "label": {"type": "string"}, "auto_discover": {"type": "boolean"}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "test_cmd": {"type": "string"}, "lint_cmd": {"type": "string"}, "url": {"type": "string"}, "label": {"type": "string"}, "auto_discover": {"type": "boolean"}, "pesm_baseline": {"type": "string", "description": "Optional PESM baseline label/path; adds a required scope_audit check."}}},
+    },
+    "dsi": {
+        "description": "Deep Source Intelligence: static evidence-backed source inventory, AST/lexical structure and relationship graphs, architecture reconstruction, full feature catalog/evaluation, target mapping and transfer plan. Never executes source code; remote clone requires explicit allow_clone.",
+        "inputSchema": {"type": "object", "properties": {"source": {"type": "string", "description": "Local repository path or Git URL"}, "project": PROJECT_SCHEMA, "target": {"type": "string"}, "mode": {"type": "string", "enum": list(dsi.DSI_MODES)}, "select": {"type": "array", "items": {"type": "string"}}, "output_dir": {"type": "string"}, "allow_clone": {"type": "boolean"}}, "required": ["source"]},
+    },
+    "pesm": {
+        "description": "Precision Engineering & Safe Modification: change-scope map with conventions/impact/production safety, baseline snapshot, and post-edit diff/scope audit. Default for modifications: understand broadly, modify narrowly, verify, audit.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["scope", "baseline", "audit"]}, "request": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}, "symbols": {"type": "array", "items": {"type": "string"}}, "allowed_scope": {"type": "array", "items": {"type": "string"}}, "label": {"type": "string"}, "baseline": {"type": "string"}}},
+    },
+    "aeaf": {
+        "description": "Adaptive Exploration & Anti-Fixation: persist exploration state, classify/compare strategies, detect fixation from contextual signals, trigger independent reasoning/reset, manage hypotheses/experiments and assess genuine vs unsupported impossibility.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["init", "status", "attempt", "evaluate", "reset", "revisit", "hypothesis", "experiment", "perspective", "impossible"]}, "task_id": {"type": "string"}, "objective": {"type": "string"}, "domain": {"type": "string"}, "description": {"type": "string"}, "family": {"type": "string"}, "level": {"type": "string"}, "result": {"type": "string"}, "error_cause": {"type": "string"}, "progress": {"type": "number"}, "evidence": {"type": "array", "items": {"type": "string"}}, "new_evidence": {"type": "array", "items": {"type": "string"}}, "hypothesis_id": {"type": "string"}, "reason": {"type": "string"}, "conditions_changed": {"type": "string"}}},
+    },
+    "pxi": {
+        "description": "Product Experience Intelligence: reconstruct product context, discover broad implicit opportunities without premature filtering, run evidence-based Product Quality Audit, build category-appropriate validation plans and a scoped execution plan that preserves deferred/authorization-gated opportunities.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["brief", "discover", "audit", "validate", "run"]}, "request": {"type": "string"}, "measurements": {"type": "object"}, "output_dir": {"type": "string"}, "research_notes": {"type": "array", "items": {"type": "string"}}}},
     },
     "inspect": {
         "description": "Read-only Report Mode route and scan; no project source files are edited.",
@@ -134,7 +151,78 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
             lint_cmd=args.get("lint_cmd"),
             url=args.get("url"),
             auto_discover=bool(args.get("auto_discover")),
+            pesm_baseline=args.get("pesm_baseline"),
         )
+    if name == "dsi":
+        project_path = Path(project).expanduser().resolve()
+        source = str(args.get("source") or "").strip()
+        if not source:
+            return {"ok": False, "error": "dsi requires a local source path or Git URL."}
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", source.rstrip("/\\").replace("\\", "/").split("/")[-1].removesuffix(".git")) or "source"
+        out_dir = args.get("output_dir") or str(project_path / ".neuroforge" / "dsi" / slug)
+        return dsi.run_dsi(source, target=args.get("target"), mode=str(args.get("mode") or "full"), select=args.get("select") or [], output_dir=out_dir, allow_clone=bool(args.get("allow_clone")))
+    if name == "pesm":
+        action = str(args.get("action") or "scope")
+        if action == "baseline":
+            return pesm.capture_baseline(project, allowed_scope=args.get("allowed_scope"), label=str(args.get("label") or "default"))
+        if action == "audit":
+            return pesm.audit_changes(project, allowed_scope=args.get("allowed_scope"), baseline=args.get("baseline"))
+        return pesm.build_change_map(project, str(args.get("request") or ""), files=list(args.get("files") or []), symbols=list(args.get("symbols") or []), allowed_scope=args.get("allowed_scope"))
+    if name == "aeaf":
+        action = str(args.get("action") or "status")
+        task_id = str(args.get("task_id") or "default")
+        if action == "init":
+            state = aeaf.new_state(str(args.get("objective") or "Continue the task"), task_id=task_id, domain=str(args.get("domain") or "general"))
+            return {"ok": True, "state": state, "saved": aeaf.save_state(project, state, task_id)}
+        try:
+            state = aeaf.load_state(project, task_id)
+        except FileNotFoundError:
+            objective = str(args.get("objective") or args.get("description") or "")
+            if not objective:
+                return {"ok": False, "error": "No AEAF state found; call action=init with an objective first."}
+            state = aeaf.new_state(objective, task_id=task_id, domain=str(args.get("domain") or "general"))
+        if action == "attempt":
+            outcome = aeaf.record_attempt(state, str(args.get("description") or ""), result=str(args.get("result") or "failed"), family=str(args.get("family") or ""), level=args.get("level"), error_cause=str(args.get("error_cause") or ""), progress=args.get("progress"), evidence=list(args.get("evidence") or []), hypothesis_id=str(args.get("hypothesis_id") or ""), new_evidence=list(args.get("new_evidence") or []))
+            outcome["saved"] = aeaf.save_state(project, state, task_id)
+            return outcome
+        if action == "reset":
+            brief = aeaf.generate_reset_brief(state)
+            return {"ok": True, "brief": brief, "mode_transition": brief["mode_transition"], "saved": aeaf.save_state(project, state, task_id)}
+        if action == "revisit":
+            result = aeaf.revisit_strategy(state, str(args.get("target") or args.get("hypothesis_id") or ""), reason=str(args.get("reason") or ""), new_evidence=list(args.get("new_evidence") or []), conditions_changed=str(args.get("conditions_changed") or ""))
+            return result
+        if action == "hypothesis":
+            hyp = aeaf.add_hypothesis(state, str(args.get("description") or ""), str(args.get("reason") or ""), strategy_family=str(args.get("family") or ""), evidence=list(args.get("evidence") or []))
+            return {"ok": True, "hypothesis": hyp, "saved": aeaf.save_state(project, state, task_id)}
+        if action == "experiment":
+            if not args.get("hypothesis_id"):
+                return {"ok": False, "error": "experiment requires hypothesis_id."}
+            hyp = aeaf.record_experiment(state, str(args["hypothesis_id"]), description=str(args.get("description") or ""), expected=str(args.get("expected") or ""), actual=str(args.get("actual") or ""), result=str(args.get("result") or "failed"), decision=args.get("decision"), scope=str(args.get("scope") or ""), evidence=list(args.get("evidence") or []))
+            return {"ok": True, "hypothesis": hyp, "saved": aeaf.save_state(project, state, task_id)}
+        if action == "perspective":
+            return {"ok": True, "perspectives": aeaf.multi_perspective(state)}
+        if action == "impossible":
+            return {"ok": True, "impossibility": aeaf.impossibility_assessment(state), "assessment": aeaf.assess_exploration(state)}
+        return {"ok": True, "state": state, "assessment": aeaf.assess_exploration(state), "impossibility": aeaf.impossibility_assessment(state)}
+    if name == "pxi":
+        action = str(args.get("action") or "run")
+        request_text = str(args.get("request") or "")
+        measurements = args.get("measurements") if isinstance(args.get("measurements"), dict) else None
+        if action == "brief":
+            return pxi.planner_advice(project, request_text)
+        if action == "discover":
+            product = pxi.reconstruct_product(project, request_text)
+            opps = pxi.evaluate_opportunities(pxi.discover_opportunities(project, request_text, frame=product), product)
+            return {"ok": True, "domain": "PXI", "product": product, "total_opportunities": len(opps), "opportunities": opps}
+        if action == "audit":
+            return pxi.quality_audit(project, request_text, measurements=measurements)
+        if action == "validate":
+            product = pxi.reconstruct_product(project, request_text)
+            opps = pxi.discover_opportunities(project, request_text, frame=product)
+            audit = pxi.quality_audit(project, request_text, frame=product, opportunities=opps, measurements=measurements)
+            return pxi.validation_plan(project, request_text, product, opps, audit)
+        out_dir = args.get("output_dir") or str(Path(project).expanduser().resolve() / ".neuroforge" / "pxi")
+        return pxi.run_pxi(project, request_text, mode="full", measurements=measurements, output_dir=out_dir, research_notes=list(args.get("research_notes") or []))
     if name == "inspect":
         return build_plan(project, str(args.get("request") or "Inspect this project."), "report", command="inspect")
     if name == "repair":
@@ -181,7 +269,7 @@ def handle_message(message: dict[str, Any], default_project: str) -> dict[str, A
                 "protocolVersion": params.get("protocolVersion") or "2024-11-05",
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "neuroforge", "version": __version__},
-                "instructions": "NeuroForge v2 (ICM workspace). Start with plan or analyze; read the returned route cards; only verify PASS counts as complete.",
+                "instructions": "NeuroForge v2 (ICM workspace). Start with plan or analyze; use dsi for deep source/feature/transfer intelligence, pesm for safe modification scope/audit, aeaf for anti-fixation exploration state, pxi for product completeness/UX/audit/validation; only verify PASS counts as complete.",
             },
         )
     if method == "ping":

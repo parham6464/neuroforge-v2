@@ -11,7 +11,7 @@ tags: [compatibility, commands, coverage]
 
 | Legacy command | v2 status | v2 home / behavior |
 |---|---|---|
-| `mcp` | runtime | `12_capabilities/mcp-tools.md`; 14 stdio JSON-RPC tools |
+| `mcp` | runtime | `12_capabilities/mcp-tools.md`; 14 legacy-compatible stdio JSON-RPC tools plus 4 native tools |
 | `version` | runtime | prints `2.0.0-beta.1` |
 | `init` | runtime | creates `.neuroforge/` and `.neurocode` from templates |
 | `status` | runtime | scan summary + project state + memory count |

@@ -20,8 +20,8 @@ def test_tools_execute_from_cold_shell() -> None:
     assert validation.returncode == 0, validation.stdout + validation.stderr
     payload = json.loads(validation.stdout)
     assert payload["ok"] is True and payload["errors"] == []
-    assert payload["checks"]["maps"] == 14
-    assert payload["checks"]["mcp_tools"] == 14
+    assert payload["checks"]["maps"] == 18
+    assert payload["checks"]["mcp_tools"] == 18
     assert payload["checks"]["legacy_commands"] == 52
     assert payload["checks"]["domain_packs"] == 10
     assert payload["checks"]["corpus_cards"] == 11
@@ -33,12 +33,12 @@ def test_tools_execute_from_cold_shell() -> None:
 def test_every_map_route_and_routing_target_resolves() -> None:
     maps = load_maps(ROOT)
     ids = {m["id"] for m in maps}
-    assert ids == {f"NF-{i:02d}" for i in range(14)}
+    assert ids == {f"NF-{i:02d}" for i in range(18)}
     for item in maps:
         assert Path(item["path"]).is_file()
         assert item["area"] and item["read_when"] and item["check"]
     rows = load_routing(ROOT)
-    assert len(rows) == 12
+    assert len(rows) == 16
     for row in rows:
         assert row["mode_hint"] in {"any", "report", "debug", "full_engineering"}
         assert row["maps"] and set(row["maps"]) <= ids

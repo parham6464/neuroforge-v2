@@ -134,6 +134,7 @@ def run_verify(
     auto_discover: bool = False,
     timeout: int = DEFAULT_TIMEOUT,
     skip_security: bool = False,
+    pesm_baseline: str | None = None,
 ) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
     if not project.is_dir():
@@ -182,6 +183,31 @@ def run_verify(
             }
         )
 
+    pesm_audit: dict[str, Any] | None = None
+    if (pesm_baseline or "").strip():
+        from .pesm import audit_changes
+
+        try:
+            pesm_audit = audit_changes(project, baseline=pesm_baseline)
+            audit_passed = bool(pesm_audit.get("scope_audit", {}).get("passed") and pesm_audit.get("scope_compliance"))
+            checks.append({
+                "name": "scope_audit",
+                "required": True,
+                "status": "passed" if audit_passed else "failed",
+                "reason": "PESM scope audit passed" if audit_passed else "PESM scope audit found out-of-scope/risky changes",
+                "out_of_scope_files": pesm_audit.get("out_of_scope_files") or [],
+                "requires_approval": bool(pesm_audit.get("requires_approval")),
+                "changed_files": pesm_audit.get("changed_files") or [],
+            })
+        except Exception as exc:
+            checks.append({
+                "name": "scope_audit",
+                "required": True,
+                "status": "failed",
+                "reason": f"PESM baseline audit could not run: {type(exc).__name__}: {exc}",
+                "out_of_scope_files": [],
+            })
+
     if any(check["required"] and check["status"] == "failed" for check in checks):
         status = "FAIL"
         failed_names = [check["name"] for check in checks if check["required"] and check["status"] == "failed"]
@@ -216,6 +242,7 @@ def run_verify(
         "commands": commands,
         "findings": findings,
         "security": {"findings_count": len(findings), "high_or_critical": sum(1 for f in findings if f.get("severity") in {"critical", "high"})},
+        "pesm_audit": pesm_audit,
         "exit_code": 0 if status == "PASS" else (1 if status == "FAIL" else 2),
         "evidence_file": str(evidence_file),
         "note": "A required missing/skipped check is INCOMPLETE, never PASS. Browser checks are an HTTP smoke unless a real browser audit was run separately.",

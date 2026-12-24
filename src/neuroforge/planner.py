@@ -5,13 +5,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import IDENTITY, __version__
+from . import IDENTITY, __version__, aeaf, dsi, pesm, pxi
 from .analyzer import scan_project
 from .domains import discover_requirements
 from .paths import workspace_root
-from .workspace import normalize_text, one_job, select_route, steering_context
+from .workspace import map_by_id, normalize_text, one_job, select_route, steering_context
 
-MAX_STEPS = 7
+MAX_STEPS = 16
 
 
 def _now() -> str:
@@ -53,6 +53,7 @@ def _acceptance(mode: str) -> list[str]:
         ]
     return [
         "The requested behavior is implemented in the smallest coherent change.",
+        "PESM: Understanding the whole system is not permission to change it; unrelated observations stay documented, not modified.",
         "Relevant automated tests cover the new behavior and existing suite remains green.",
         "Fresh verification evidence (tests, and browser/database when relevant) exists; Quality Gate returns PASS.",
         "Final report states verified facts, skipped checks and remaining risks honestly.",
@@ -71,9 +72,39 @@ def _risks(mode: str, route: dict[str, Any], domains: list[dict[str, Any]]) -> l
         risks.insert(0, "Read-only boundary: do not edit project files while inspecting.")
     if any(item.get("domain") in {"payments_fintech", "ecommerce", "booking_reservation"} for item in domains):
         risks.append("Money/booking integrity: duplicate submissions, callbacks and concurrent stock/slot updates need explicit tests.")
-    if any(item["id"] in {"NF-05", "NF-06"} for item in route["maps"]):
+    if any(item["id"] in {"NF-05", "NF-06", "NF-15"} for item in route["maps"]):
         risks.append("Verification gap: browser/database/security checks may be missing if only unit tests are run.")
+        risks.append("Production safety: assume real users, data, public contracts and existing UI conventions; additional modifications require explicit justification and scope audit.")
+    if any(item["id"] == "NF-14" for item in route["maps"]):
+        risks.append("Untrusted source: never execute external repository code on the host; inspect license/provenance and security before capability transfer.")
+    if any(item["id"] == "NF-17" for item in route["maps"]) or route["mode"] == "full_engineering":
+        risks.append("PXI: Requested Features != Complete Product; discover implicit product/experience opportunities broadly, but implement only authorized evidence-backed scope and preserve deferred opportunities.")
     return risks
+
+
+def _dsi_advisory(text: str) -> dict[str, Any]:
+    norm = normalize_text(text)
+    recommended = "full"
+    if any(word in norm for word in ("transfer", "port feature", "انتقال", "پورت")):
+        recommended = "transfer"
+    elif any(word in norm for word in ("compare", "comparison", "مقایسه")):
+        recommended = "compare"
+    elif any(word in norm for word in ("feature discovery", "discover feature", "کشف قابلیت", "فیچر")):
+        recommended = "discover"
+    elif any(word in norm for word in ("understand repository", "architecture", "مهندسی معکوس", "سورس", "repository", "repo", "source code")):
+        recommended = "understand"
+    url = re.search(r"https?://[^\s\"']+", text)
+    return {
+        "available": True,
+        "domain": "DSI",
+        "modes": list(dsi.DSI_MODES),
+        "recommended_mode": recommended,
+        "suggested_source": url.group(0) if url else "",
+        "when_to_use": "External/local repositories, source code understanding, architecture reconstruction, comprehensive feature discovery, capability comparison and engineering transfer.",
+        "commands": ["neuroforge dsi --source <local-path-or-git-url> --mode <mode> --json"],
+        "policy": "Static analysis only; remote clones require explicit approval; license/provenance/security gates precede transfer; runtime never edits source or target.",
+        "route_card": "13_deep_source_intelligence/CONTEXT.md",
+    }
 
 
 def build_plan(project_path: str | Path, request: str, mode: str | None = None, *, command: str = "plan") -> dict[str, Any]:
@@ -85,7 +116,25 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
     scanned = scan_project(project)
     analysis = scanned["public"]
     root = workspace_root()
+    aeaf_advice = aeaf.planner_advice(project, text, mode=route["mode"])
+    route_ids = {item["id"] for item in route["maps"]}
+    if aeaf_advice.get("apply") and "NF-16" not in route_ids:
+        extra_map = map_by_id("NF-16", root)
+        if extra_map:
+            insert_at = next((index + 1 for index, item in enumerate(route["maps"]) if item["id"] == "NF-02"), len(route["maps"]))
+            route["maps"].insert(insert_at, extra_map)
+            route["matched_routes"].append({"signals": "AEAF planner state/signal", "mode_hint": "any", "maps": ["NF-16"], "hits": ["stagnation_or_alternative_needed"]})
     domain_result = discover_requirements(project, text, root=root)
+    pesm_scope = pesm.build_change_map(project, text, files=_candidate_files(text), scanned=scanned)
+    dsi_info = _dsi_advisory(text)
+    pxi_advice = pxi.planner_advice(project, text, scanned=scanned)
+    if any(item["id"] == "NF-17" for item in route["maps"]) or route["mode"] == "full_engineering":
+        if pxi_advice and pxi_advice.get("available") and not any(item["id"] == "NF-17" for item in route["maps"]):
+            extra_pxi = map_by_id("NF-17", root)
+            if extra_pxi:
+                route["maps"].append(extra_pxi)
+    base_route_ids = {item["id"] for item in select_route(text, route["mode"], root)["maps"]}
+    steering = steering_context(text, route["mode"], root, extra_map_ids=[item["id"] for item in route["maps"] if item["id"] not in base_route_ids])
     steps: list[dict[str, Any]] = []
     for item in route["maps"]:
         if item["id"] in {"NF-00", "NF-01"}:
@@ -120,8 +169,9 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         step["order"] = index
     acceptance = _acceptance(route["mode"])
     risks = _risks(route["mode"], route, domain_result["domains"])
+    if aeaf_advice.get("fixation_detected"):
+        risks.insert(0, "AEAF fixation detected: do not repeat the same strategy family; run independent reasoning/reset and record evidence for the next strategy.")
     requirements = domain_result["requirements"]
-    steering = steering_context(text, route["mode"], root)
     blueprint = {
         "goal": text,
         "mode": route["mode"],
@@ -165,6 +215,10 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         },
         "steering": {"pack": steering, "read_order": [m["file"] for m in route["maps"]]},
         "risks": risks,
+        "dsi": dsi_info,
+        "pesm": pesm_scope,
+        "aeaf": aeaf_advice,
+        "pxi": pxi_advice,
         "findings": [],
         "evidence": [],
         "gate": {

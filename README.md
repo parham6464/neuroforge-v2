@@ -2,7 +2,7 @@
 
 **Version 2.0.0-beta.1** · AI-First, NeuroForge-Assisted · An ICM workspace that is also the engine.
 
-NeuroForge v2 replaces a large Python-only prompt and analysis stack with an interpretable **framework of Markdown route cards, playbooks, cited knowledge, templates and workbooks** plus a small deterministic runtime. The map tells an AI where to look; the runtime scans projects, runs real checks and records evidence. It does not hide the rules in code.
+NeuroForge v2 pairs an interpretable **framework of Markdown route cards, playbooks, cited knowledge, templates and workbooks** with a small deterministic runtime. The map tells an AI where to look; the runtime scans projects, reconstructs evidence, runs real checks and records findings. It does not hide engineering rules in code and never claims completion without fresh evidence.
 
 > The user's request is not the complete specification. The AI and human keep decision authority.
 
@@ -13,7 +13,7 @@ flowchart LR
   U[User request] --> A[AGENTS.md + MAP.md]
   A --> R[01_intake/ROUTING.md]
   R --> P[Selected CONTEXT cards + references]
-  P --> T[Thin runtime: analyze / plan / impact / security / verify]
+  P --> T[Thin runtime: analyze / plan / impact / verify / dsi / pesm / aeaf]
   P --> W[Model follows playbooks with native tools]
   T --> E[.neuroforge evidence + .neurocode project state]
   W --> E
@@ -23,11 +23,15 @@ flowchart LR
   X --> P
 ```
 
-- **Master map**: [MAP.md](MAP.md) routes to 14 numbered areas; [AGENTS.md](AGENTS.md) is the small entry file every agent reads.
-- **Factory vs product**: playbooks, knowledge and templates live in this repo. A target project gets `.neurocode` (human contract) and `.neuroforge/` (state, memory, missions, evidence).
-- **Thin Python runtime**: no third-party runtime dependencies. It loads the maps, scans project trees, analyses impact, scans for risky patterns, runs real commands, evaluates the Quality Gate and speaks CLI + MCP.
-- **Full legacy surface**: all v0.4.1 CLI command names and all 14 MCP tools have a documented v2 home in [12_capabilities/legacy-command-map.md](12_capabilities/legacy-command-map.md) and `12_capabilities/capability_matrix.xlsx`.
+- **Master map**: [MAP.md](MAP.md) routes to 18 paths (14 original routes plus DSI `NF-14`, PESM `NF-15`, AEAF `NF-16`, PXI `NF-17`); [AGENTS.md](AGENTS.md) is the small entry file every agent reads.
+- **Factory vs product**: playbooks, knowledge and templates live in this repo. A target project gets `.neurocode` (human contract) and `.neuroforge/` (state, memory, missions, evidence, AEAF exploration, PESM baselines, DSI artifacts, PXI product registry/audits).
+- **Thin Python runtime**: no third-party runtime dependencies. It loads maps, scans project trees, analyses impact, scans for risky patterns, runs real commands, evaluates the Quality Gate and speaks CLI + MCP.
+- **Deep Source Intelligence (DSI)**: `neuroforge dsi` turns local or remote repositories into evidence-backed inventory, architecture reconstruction, dependency/call/inheritance/data-flow graphs (JSON + DOT), a broad feature catalog with evaluation, target mapping and a license/security-gated transfer plan. Python uses AST; other languages are honestly labeled lexical/static inference. Untrusted source is never executed; remote clones require explicit approval.
+- **Precision Engineering & Safe Modification (PESM)**: `neuroforge pesm` builds change-scope maps with project conventions, impact and production-safety flags, captures baselines, and audits diffs for out-of-scope files, deleted/skipped tests and debug prints. `verify --pesm-baseline` adds a required `scope_audit`, and every modification plan includes PESM by default.
+- **Adaptive Exploration & Anti-Fixation (AEAF)**: `neuroforge aeaf` persists objectives/constraints/assumptions/attempts/hypotheses, classifies strategy families, detects fixation contextually (not by fixed retry count), triggers independent reasoning/reset, tracks experiments and only accepts impossibility claims with evidence and a search boundary. `plan` consumes AEAF state and injects `NF-16` guidance when needed.
+- **Product Experience Intelligence (PXI)**: `neuroforge pxi` applies **Requested Features != Complete Product**: reconstructs product category/platform/lifecycle and multi-actor context, discovers broad implicit product/UX/performance/workflow/accessibility opportunities without premature filtering, preserves uncertain/deferred/authorization-gated items, runs evidence-based Product Quality Audit (verified vs suspected vs unverified findings) and produces category-appropriate real validation and scoped execution plans. `plan` includes `NF-17` for full engineering and a `pxi` advice block.
 - **ICM attribution**: the workspace method follows the open ICM (Interpretable Context Methodology) skill `icm-architect` (MIT, Jake Van Clief) and includes adapted link/index scripts. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Full legacy surface**: all 52 v0.4.1 CLI command names and the original 14 MCP tools keep their documented v2 homes; four native MCP tools (`dsi`, `pesm`, `aeaf`, `pxi`) extend them. See [12_capabilities/legacy-command-map.md](12_capabilities/legacy-command-map.md), [12_capabilities/native-commands.md](12_capabilities/native-commands.md) and `12_capabilities/capability_matrix.xlsx`.
 
 ## Quick start (source)
 
@@ -41,6 +45,11 @@ python -m neuroforge init --project D:\path\to\project
 python -m neuroforge analyze --project D:\path\to\project --json
 python -m neuroforge plan --project D:\path\to\project --json -- "یک قابلیت جدید اضافه کن"
 python -m neuroforge verify --project D:\path\to\project --label demo --test-cmd "python -m pytest -q" --json
+python -m neuroforge pesm scope --project D:\path\to\project --request "Add safe total" --files app/service.py --json
+python -m neuroforge pesm baseline --project D:\path\to\project --scope app/service.py --json
+python -m neuroforge dsi --source D:\path\to\source --mode full --out D:\work\dsi-out --json
+python -m neuroforge aeaf init --project D:\path\to\project --objective "Fix the flaky import pipeline" --json
+python -m neuroforge pxi run --project D:\path\to\project --request "Add a chat page where users send messages" --json
 ```
 
 If the package is not installed, run from the repo root with `python -m neuroforge` after `pip install -e .` or set `PYTHONPATH=src`. The runtime locates the workspace automatically from this repo (or from `NEUROFORGE_HOME`).
@@ -49,7 +58,7 @@ If the package is not installed, run from the repo root with `python -m neurofor
 
 ```powershell
 python -I _tools/links.py
-python -I _tools/index.py 00_identity 05_implementation 12_capabilities
+python -I _tools/index.py 00_identity 05_implementation 12_capabilities 13_deep_source_intelligence 14_precision_engineering 15_adaptive_exploration 16_product_experience_intelligence
 python -I _tools/validate_map.py
 python -I _tools/walk_test.py
 python -I _tools/make_workbooks.py
@@ -65,22 +74,35 @@ python -I _tools/make_workbooks.py
 
 | Command | Purpose |
 |---|---|
-| `route "request"` / `context "request"` | choose maps and print the small steering pack |
+| `route "request"` / `context "request"` | choose maps including DSI/PESM/AEAF signals and print the small steering pack |
 | `analyze --project P` | fresh deterministic architecture index |
-| `plan --project P -- "request"` | mode, route, blueprint, requirements, gate `INCOMPLETE` |
+| `plan --project P -- "request"` | mode, route, blueprint, requirements, PESM change map, DSI advisory, AEAF state guidance, gate `INCOMPLETE` |
 | `impact --project P files...` | blast radius and affected tests/routes |
 | `security --project P` | static secret/risky-pattern scan |
-| `verify --project P --test-cmd ...` | real checks + Quality Gate (`PASS` only on exit 0) |
+| `verify --project P --test-cmd ... [--pesm-baseline B]` | real checks + Quality Gate (`PASS` only on exit 0) + optional scope audit |
 | `deps --project P` | dependency inventory from manifests |
+| `dsi --source SRC [--target TGT] [--mode M] [--select IDS]` | Deep Source Intelligence static analysis and artifacts |
+| `pesm scope` / `baseline` / `audit --project P` | Precision Engineering scope, baseline and diff/scope audit |
+| `aeaf <action> --project P ...` | Adaptive Exploration state, anti-fixation, reset/revisit/impossibility |
+| `pxi brief` / `discover` / `audit` / `validate` / `run --project P --request ...` | Product context, opportunity registry, Product Quality Audit, validation and scoped execution plan |
 | `assist` | AI-first assistance contract and capability list |
-| `mcp --project P` | 14-tool JSON-RPC stdio server |
+| `mcp --project P` | 18-tool JSON-RPC stdio server (14 legacy-compatible + 4 native) |
 | `status`, `init`, `memory`, `product`, `maturity`, `benchmark-ai-first` | supporting deterministic tools |
 
 Legacy command names are accepted. Implemented ones run; playbook-only ones return a clear route card rather than pretending to automate model judgment. See [12_capabilities/legacy-command-map.md](12_capabilities/legacy-command-map.md).
 
+## Native domains
+
+| Domain | Route | Runtime | Key artifacts/state |
+|---|---|---|---|
+| Deep Source Intelligence | `NF-14` / `13_deep_source_intelligence/CONTEXT.md` | `neuroforge dsi`, MCP `dsi` | `.neuroforge/dsi/<source-id>/` inventory, architecture, graphs, feature catalog/evaluation, mapping/integration/verification/license reports |
+| Precision Engineering & Safe Modification | `NF-15` / `14_precision_engineering/CONTEXT.md` | `neuroforge pesm`, MCP `pesm`, `verify --pesm-baseline` | change-scope map, `.neuroforge/pesm/baseline-*.json`, audit JSON, `scope_audit` check |
+| Adaptive Exploration & Anti-Fixation | `NF-16` / `15_adaptive_exploration/CONTEXT.md` | `neuroforge aeaf`, MCP `aeaf`, planner `aeaf` block | `.neuroforge/aeaf/<task-id>.json`, reset brief, impossibility assessment |
+| Product Experience Intelligence | `NF-17` / `16_product_experience_intelligence/CONTEXT.md` | `neuroforge pxi`, MCP `pxi`, planner `pxi` block | `.neuroforge/pxi/` product context, full opportunity registry, Product Quality Audit, validation and execution plans |
+
 ## Studio Beta
 
-The companion `D:\NeuroForge-Studio-Beta` repository uses this engine through the existing `NeuroForgeBridge` contract (`plan`, `analyze`, `security`, `verify`, `impact`, `deps`, `assist`, `mcp`). It has its own product identity, data directory and install location so stable NeuroForge Studio stays installed beside it. See [12_capabilities/studio-integration.md](12_capabilities/studio-integration.md).
+The companion `D:\NeuroForge-Studio-Beta` repository uses this engine through the existing `NeuroForgeBridge` contract (`plan`, `analyze`, `security`, `verify`, `impact`, `deps`, `assist`, `mcp`). Existing fields remain compatible; `plan` now also returns additive `dsi`, `pesm`, `aeaf`, `pxi` objects and the MCP server exposes 14 legacy-compatible tools plus `dsi`, `pesm`, `aeaf`, `pxi`. It has its own product identity, data directory and install location so stable NeuroForge Studio stays installed beside it. See [12_capabilities/studio-integration.md](12_capabilities/studio-integration.md).
 
 ## Tests
 
@@ -88,6 +110,6 @@ The companion `D:\NeuroForge-Studio-Beta` repository uses this engine through th
 python -m pytest tests -q
 ```
 
-Tests cover route selection, link integrity, the workspace walk, project initialization, scanning, impact, security, Quality Gate pass/fail/incomplete behavior, MCP protocol shape, and Studio bridge JSON compatibility.
+Tests cover route selection, link integrity, the workspace walk, project initialization, scanning, impact, security, Quality Gate pass/fail/incomplete behavior, MCP protocol shape, DSI source/graph/feature/mapping/transfer/incremental behavior, PESM scope/baseline/audit/verify integration, AEAF anti-fixation scenarios across domains, and PXI product understanding/opportunity discovery/audit/validation/authorization scenarios.
 
 MIT licensed. See [LICENSE](LICENSE).

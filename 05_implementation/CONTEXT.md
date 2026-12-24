@@ -19,6 +19,7 @@ One job: implement the blueprint without breaking boundaries or inventing patter
 - Reference (every run): `playbooks/bugfix.md`
 - Reference (every run): `playbooks/refactor.md`
 - Reference (every run): `playbooks/quality.md`
+- Reference (every run): `../14_precision_engineering/CONTEXT.md`
 
 Do NOT load: all eight playbooks when only one boundary is involved. Open the matching playbook plus testing and security.
 

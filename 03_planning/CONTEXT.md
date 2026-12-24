@@ -15,6 +15,7 @@ One job: decide the smallest complete change and write how it will be checked.
 - Reference (every run): `requirements-discovery.md`
 - Reference (every run): `acceptance.md`
 - Reference (every run): `tech-selection.md`
+- Reference (every run): `../15_adaptive_exploration/planner-integration.md`
 
 Do NOT load: implementation details before the affected boundary is known.
 

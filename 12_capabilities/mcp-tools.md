@@ -2,19 +2,19 @@
 id: NF-MCP
 type: reference
 title: MCP tools
-description: The 14 tools exposed by neuroforge mcp over JSON-RPC stdio.
+description: The 18 tools exposed by neuroforge mcp over JSON-RPC stdio (14 legacy-compatible tools plus native DSI, PESM, AEAF and PXI).
 tags: [mcp, tools]
 ---
 # MCP stdio tools
 
-`neuroforge mcp --project <path>` speaks newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`). Tool names match v1:
+`neuroforge mcp --project <path>` speaks newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`). The original 14 tool names and shapes remain compatible; four v2-native tools extend them:
 
 | Tool | Backing |
 |---|---|
-| `plan` | thin planner + Markdown route cards |
+| `plan` | thin planner + Markdown route cards + PESM change map, DSI advisory and AEAF state-aware guidance |
 | `analyze` | deterministic project scan |
 | `impact` | dependency/route/test impact |
-| `verify` | real commands + Quality Gate evidence |
+| `verify` | real commands + Quality Gate evidence (optional `pesm_baseline` adds required `scope_audit`) |
 | `inspect` | read-only inspection report |
 | `repair` | bounded bug-fix mission record (model executes playbook) |
 | `improve` | full-engineering mission record (model executes playbook) |
@@ -25,5 +25,9 @@ tags: [mcp, tools]
 | `record_decision` | write an ADR into project memory |
 | `tech_recommend` | curated layer/product heuristic matrix |
 | `research_latest` | read saved research notes under `.neuroforge/research/` |
+| `dsi` | Deep Source Intelligence static analysis, feature catalog, mapping and transfer plan (no source execution) |
+| `pesm` | Precision Engineering scope, baseline and audit |
+| `aeaf` | Adaptive Exploration state, attempts, anti-fixation, reset/revisit/impossibility |
+| `pxi` | Product context, broad opportunity discovery/evaluation, Product Quality Audit, validation plan and scoped execution plan |
 
-The server name in `initialize.result.serverInfo` is `neuroforge`.
+The server name in `initialize.result.serverInfo` is `neuroforge`. Each new tool delegates to the same deterministic functions as its CLI command; no source edits are made by `dsi`, `aeaf` or `pxi`.

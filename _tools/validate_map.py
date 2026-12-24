@@ -30,6 +30,7 @@ REQUIRED_LEGACY = [
 REQUIRED_MCP = {
     "plan", "analyze", "impact", "verify", "memory_search", "record_decision", "tech_recommend",
     "research_latest", "inspect", "repair", "improve", "resume", "mission_status", "maturity",
+    "dsi", "pesm", "aeaf", "pxi",
 }
 REQUIRED_TEMPLATES = [
     ".neurocode.template", "blueprint.md", "adr.md", "handover.md", "runbook.md", "debug-log.md",

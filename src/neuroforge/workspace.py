@@ -146,8 +146,8 @@ def select_route(text: str, mode: str | None = None, root: Path | None = None) -
     ordered = ["NF-00", "NF-01"]
     base_maps = {
         "report": ["NF-02", "NF-04", "NF-08"],
-        "debug": ["NF-02", "NF-07", "NF-03", "NF-05", "NF-06"],
-        "full_engineering": ["NF-02", "NF-03", "NF-04", "NF-05", "NF-06"],
+        "debug": ["NF-02", "NF-15", "NF-07", "NF-03", "NF-05", "NF-06"],
+        "full_engineering": ["NF-02", "NF-17", "NF-15", "NF-03", "NF-04", "NF-05", "NF-06"],
     }[selected_mode]
     ordered.extend(base_maps)
     matched_rows: list[dict[str, Any]] = []
@@ -190,8 +190,18 @@ def one_job(path: Path) -> str:
     return ""
 
 
-def steering_context(text: str, mode: str | None = None, root: Path | None = None) -> str:
-    route = select_route(text, mode, root)
+def steering_context(text: str, mode: str | None = None, root: Path | None = None, *, extra_map_ids: list[str] | None = None) -> str:
+    base = root or workspace_root()
+    route = select_route(text, mode, base)
+    if extra_map_ids:
+        existing = {item["id"] for item in route["maps"]}
+        for map_id in extra_map_ids:
+            if map_id in existing:
+                continue
+            item = map_by_id(map_id, base)
+            if item:
+                route["maps"].append(item)
+                existing.add(map_id)
     lines = [
         "# NeuroForge v2 steering pack",
         "",

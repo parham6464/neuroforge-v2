@@ -18,6 +18,7 @@ One job: run the checks that can falsify a completion claim and record what happ
 - Reference (every run): `performance.md`
 - Reference (every run): `security-review.md`
 - Reference (every run): `evidence.md`
+- Reference (every run): `../14_precision_engineering/verification-and-audit.md`
 
 Do NOT load: all verification sub-playbooks when only one surface is affected. Always read the gate itself.
 

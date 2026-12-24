@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import ASSISTANCE_ROLE, COGNITIVE_SOVEREIGNTY, DECISION_AUTHORITY, IDENTITY, __version__
+from . import ASSISTANCE_ROLE, COGNITIVE_SOVEREIGNTY, DECISION_AUTHORITY, IDENTITY, __version__, aeaf, dsi, pesm, pxi
 from .analyzer import analyze_project
 from .deps import dependency_inventory
 from .impact import analyze_impact
@@ -47,7 +47,7 @@ IMPLEMENTED = {
     "repair", "improve", "resume", "mission-status", "maturity", "verify", "review", "security", "deps",
     "benchmark-engineering", "self-guard", "benchmark-ai-first", "assist", "memory", "tech", "research",
     "sources", "capabilities", "agents", "mcp", "route", "context", "map", "guide", "business-analyze",
-    "health", "security-audit",
+    "health", "security-audit", "dsi", "pesm", "aeaf", "pxi",
 }
 
 
@@ -286,6 +286,75 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--label", default="verify")
     p.add_argument("--timeout", type=int, default=300)
     p.add_argument("--auto-discover", action="store_true")
+    p.add_argument("--pesm-baseline", help="Require PESM scope audit against this baseline label/path")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("dsi", help="Deep Source Intelligence: evidence-backed source analysis, feature catalog, mapping and transfer plan")
+    p.add_argument("--project", "-p", default=os.getcwd(), help="Project folder for default artifact output and target mapping")
+    p.add_argument("--source", required=True, help="Local source repository path or Git URL")
+    p.add_argument("--target")
+    p.add_argument("--mode", choices=list(dsi.DSI_MODES), default="full")
+    p.add_argument("--select", action="append", default=[], help="Feature id(s) for transfer plan (repeat or comma-separate)")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--cache-dir")
+    p.add_argument("--allow-clone", action="store_true", help="Explicit approval to clone a remote Git URL")
+    p.add_argument("--clone-dir")
+    p.add_argument("--render-svg", action="store_true")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("pesm", help="Precision Engineering & Safe Modification: scope map, baseline capture and diff audit")
+    p.add_argument("action", nargs="?", choices=["scope", "preflight", "baseline", "audit"], default="scope")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--files", nargs="*", default=[])
+    p.add_argument("--symbols", nargs="*", default=[])
+    p.add_argument("--scope", nargs="*", default=None)
+    p.add_argument("--baseline")
+    p.add_argument("--label", default="default")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("aeaf", help="Adaptive Exploration & Anti-Fixation: state, attempts, hypotheses, reset and impossibility evidence")
+    p.add_argument("action", choices=["init", "status", "evaluate", "attempt", "hypothesis", "experiment", "reset", "revisit", "constraint", "assumption", "contradiction", "limitation", "impossible", "perspective"])
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--task-id", default="default")
+    p.add_argument("--objective")
+    p.add_argument("--domain", default="general")
+    p.add_argument("--description")
+    p.add_argument("--proposal")
+    p.add_argument("--why", default="")
+    p.add_argument("--family", "--strategy-family", dest="family", default="")
+    p.add_argument("--level")
+    p.add_argument("--result", default="failed")
+    p.add_argument("--error-cause", default="")
+    p.add_argument("--progress", type=float)
+    p.add_argument("--metrics")
+    p.add_argument("--evidence", action="append", default=[])
+    p.add_argument("--new-evidence", action="append", default=[])
+    p.add_argument("--constraint", action="append", default=[])
+    p.add_argument("--explicit", action="store_true")
+    p.add_argument("--source", default="agent")
+    p.add_argument("--confidence", type=float)
+    p.add_argument("--assumption-id")
+    p.add_argument("--rejected", action="store_true")
+    p.add_argument("--reason", default="")
+    p.add_argument("--hypothesis-id")
+    p.add_argument("--expected", default="")
+    p.add_argument("--actual", default="")
+    p.add_argument("--decision")
+    p.add_argument("--scope", default="")
+    p.add_argument("--target")
+    p.add_argument("--conditions-changed", default="")
+    p.add_argument("--search-boundary", default="")
+    p.add_argument("--limit", type=int, default=6)
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("pxi", help="Product Experience Intelligence: product context, opportunity registry, quality audit and validation plan")
+    p.add_argument("action", nargs="?", choices=["brief", "discover", "audit", "validate", "run"], default="run")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--measurements", help="JSON object of measured performance values (never invented by the runtime)")
+    p.add_argument("--research-note", action="append", default=[])
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
     p = sub.add_parser("review", help="Read-only diff review checklist")
@@ -505,10 +574,183 @@ def main(argv: list[str] | None = None) -> int:
             human = f"findings={len(payload['findings'])} high_or_critical={payload['high_or_critical']} files_scanned={payload['files_scanned']}\n" + "\n".join(f"- [{f['severity']}] {f['title']} ({f['file']}:{f['line']})" for f in payload["findings"][:12])
             _emit(payload, as_json, human)
         elif cmd == "verify":
-            payload = run_verify(args.project, label=args.label, test_cmd=args.test_cmd, lint_cmd=args.lint_cmd, url=args.url, auto_discover=args.auto_discover, timeout=args.timeout)
+            payload = run_verify(args.project, label=args.label, test_cmd=args.test_cmd, lint_cmd=args.lint_cmd, url=args.url, auto_discover=args.auto_discover, timeout=args.timeout, pesm_baseline=getattr(args, "pesm_baseline", None))
             human = f"Quality Gate: {payload['status']} — {payload['gate']['summary']}\nEvidence: {payload['evidence_file']}\n" + "\n".join(f"- {c['name']}: {c['status']} ({c.get('reason', '')})" for c in payload["checks"])
             _emit(payload, as_json, human)
             code = int(payload["exit_code"])
+        elif cmd == "dsi":
+            project = _require_project(args.project)
+            if args.out:
+                out_dir = str(Path(args.out).expanduser().resolve())
+            else:
+                raw_source = str(args.source).rstrip("/\\")
+                slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", raw_source.replace("\\", "/").split("/")[-1].removesuffix(".git")) or "source"
+                out_dir = str(project / ".neuroforge" / "dsi" / slug)
+            payload = dsi.run_dsi(
+                args.source,
+                target=args.target,
+                mode=args.mode,
+                select=args.select,
+                output_dir=out_dir,
+                cache_dir=args.cache_dir,
+                allow_clone=bool(args.allow_clone),
+                clone_dir=args.clone_dir,
+                render_svg=bool(args.render_svg),
+            )
+            if payload.get("ok"):
+                human = f"DSI {payload['mode']}: {payload['inventory']['file_count']} files, {len(payload['features'])} features; artifacts: {payload.get('artifacts', {}).get('directory') or 'not written'}"
+            else:
+                human = f"DSI {payload.get('mode')}: {payload.get('acquisition', {}).get('reason') or payload.get('error') or 'failed'}"
+                code = 1
+            _emit(payload, as_json, human)
+        elif cmd == "pesm":
+            project = _require_project(args.project)
+            action = args.action or "scope"
+            if action in {"scope", "preflight"}:
+                payload = pesm.build_change_map(project, args.request or "", files=args.files or [], symbols=args.symbols or [], allowed_scope=args.scope)
+                human = f"PESM scope: directly_required={len(payload['directly_required'])} dependent={len(payload['technically_dependent'])} risk={payload['risk']} workflow={'>'.join(payload['workflow'])}\nPrinciple: {payload['principle']}"
+            elif action == "baseline":
+                payload = pesm.capture_baseline(project, allowed_scope=args.scope, label=args.label)
+                human = f"PESM baseline `{payload['label']}` captured: {payload['file_count']} files; scope={payload['allowed_scope']}; file={payload['baseline_file']}"
+            else:
+                payload = pesm.audit_changes(project, allowed_scope=args.scope, baseline=args.baseline)
+                human = f"PESM audit: compliance={payload['scope_compliance']} risk={payload['risk']} changed={len(payload['changed_files'])} out_of_scope={payload['out_of_scope_files']}"
+            _emit(payload, as_json, human)
+        elif cmd == "aeaf":
+            project = _require_project(args.project)
+
+            def _load_aeaf(create: bool = False) -> dict[str, Any]:
+                try:
+                    return aeaf.load_state(project, args.task_id)
+                except FileNotFoundError:
+                    objective = args.objective or args.description or args.request if hasattr(args, "request") else args.objective or args.description
+                    if create or objective:
+                        return aeaf.new_state(objective or "Continue the task", task_id=args.task_id, domain=args.domain)
+                    raise
+
+            if args.action == "init":
+                objective = args.objective or args.description
+                if not objective:
+                    raise ValueError("aeaf init requires --objective")
+                state = aeaf.new_state(objective, task_id=args.task_id, domain=args.domain)
+                for raw_constraint in args.constraint or []:
+                    aeaf.add_constraint(state, raw_constraint, explicit=bool(args.explicit), source=args.source or ("user" if args.explicit else "agent"), confidence=args.confidence if args.confidence is not None else 0.5)
+                saved = aeaf.save_state(project, state, args.task_id)
+                payload = {"ok": True, "state": state, "saved": saved}
+            elif args.action in {"status", "evaluate"}:
+                state = aeaf.load_state(project, args.task_id)
+                payload = {"ok": True, "state": state, "assessment": aeaf.assess_exploration(state), "impossibility": aeaf.impossibility_assessment(state)}
+            elif args.action == "attempt":
+                state = _load_aeaf(create=True)
+                metrics = json.loads(args.metrics) if args.metrics else None
+                outcome = aeaf.record_attempt(
+                    state,
+                    args.description or "",
+                    result=args.result or "failed",
+                    family=args.family or "",
+                    level=args.level,
+                    error_cause=args.error_cause or "",
+                    progress=args.progress,
+                    evidence=args.evidence or [],
+                    hypothesis_id=args.hypothesis_id or "",
+                    metrics=metrics,
+                    new_evidence=args.new_evidence or [],
+                )
+                saved = aeaf.save_state(project, state, args.task_id)
+                payload = {"ok": True, "attempt": outcome["attempt"], "classification": outcome["classification"], "assessment": outcome["assessment"], "saved": saved}
+            elif args.action == "hypothesis":
+                state = _load_aeaf(create=True)
+                hyp = aeaf.add_hypothesis(state, args.proposal or args.description or "", args.why or "", strategy_family=args.family or "", evidence=args.evidence or [], expected=args.expected or "")
+                saved = aeaf.save_state(project, state, args.task_id)
+                payload = {"ok": True, "hypothesis": hyp, "saved": saved}
+            elif args.action == "experiment":
+                state = aeaf.load_state(project, args.task_id)
+                if not args.hypothesis_id:
+                    raise ValueError("aeaf experiment requires --hypothesis-id")
+                hyp = aeaf.record_experiment(
+                    state, args.hypothesis_id, description=args.description or "", expected=args.expected or "",
+                    actual=args.actual or "", result=args.result or "failed", decision=args.decision,
+                    scope=args.scope or "", confidence=args.confidence, evidence=args.evidence or [],
+                )
+                saved = aeaf.save_state(project, state, args.task_id)
+                payload = {"ok": True, "hypothesis": hyp, "saved": saved}
+            elif args.action == "reset":
+                state = aeaf.load_state(project, args.task_id)
+                brief = aeaf.generate_reset_brief(state)
+                saved = aeaf.save_state(project, state, args.task_id)
+                payload = {"ok": True, "brief": brief, "mode_transition": brief["mode_transition"], "saved": saved}
+            elif args.action == "revisit":
+                state = aeaf.load_state(project, args.task_id)
+                result = aeaf.revisit_strategy(state, args.target or "", reason=args.reason or "", new_evidence=args.new_evidence or [], conditions_changed=args.conditions_changed or "", confidence=args.confidence)
+                if result.get("ok"):
+                    result["saved"] = aeaf.save_state(project, state, args.task_id)
+                payload = result
+                if not payload.get("ok"):
+                    code = 1
+            elif args.action == "constraint":
+                state = _load_aeaf(create=True)
+                texts = list(args.constraint or []) or ([args.description] if args.description else [])
+                if not texts:
+                    raise ValueError("aeaf constraint requires --constraint TEXT")
+                added = [aeaf.add_constraint(state, text, explicit=bool(args.explicit), source=args.source or "agent", confidence=args.confidence if args.confidence is not None else 0.5) for text in texts]
+                saved = aeaf.save_state(project, state, args.task_id)
+                payload = {"ok": True, "constraints": added, "constraint": added[-1], "saved": saved}
+            elif args.action == "assumption":
+                state = aeaf.load_state(project, args.task_id)
+                if not args.assumption_id:
+                    raise ValueError("aeaf assumption requires --assumption-id")
+                item = aeaf.update_assumption(state, args.assumption_id, text=args.description, confidence=args.confidence, rejected=True if args.rejected else None, reason=args.reason or "")
+                saved = aeaf.save_state(project, state, args.task_id)
+                payload = {"ok": True, "assumption": item, "saved": saved}
+            elif args.action == "contradiction":
+                state = _load_aeaf(create=True)
+                item = aeaf.record_contradiction(state, args.description or "", evidence=", ".join(args.evidence or []), source=args.source or "")
+                saved = aeaf.save_state(project, state, args.task_id)
+                payload = {"ok": True, "contradiction": item, "saved": saved}
+            elif args.action == "limitation":
+                state = _load_aeaf(create=True)
+                result = aeaf.record_verified_limitation(state, args.description or "", evidence=args.evidence or [], search_boundary=args.search_boundary or "")
+                if result.get("ok"):
+                    result["saved"] = aeaf.save_state(project, state, args.task_id)
+                payload = result
+                if not payload.get("ok"):
+                    code = 1
+            elif args.action == "impossible":
+                state = aeaf.load_state(project, args.task_id)
+                payload = {"ok": True, "impossibility": aeaf.impossibility_assessment(state), "assessment": aeaf.assess_exploration(state)}
+            else:
+                state = aeaf.load_state(project, args.task_id)
+                payload = {"ok": True, "perspectives": aeaf.multi_perspective(state, limit=args.limit)}
+            text = json.dumps(payload, ensure_ascii=False, indent=2)
+            if args.action in {"status", "evaluate", "impossible"}:
+                text = f"AEAF mode={payload.get('assessment', {}).get('mode', '?')} fixation={payload.get('assessment', {}).get('fixation_detected')}\n" + text
+            _emit(payload, as_json, text)
+        elif cmd == "pxi":
+            project = _require_project(args.project)
+            measurements = json.loads(args.measurements) if args.measurements else None
+            action = args.action or "run"
+            if action == "brief":
+                payload = pxi.planner_advice(project, args.request or "")
+                human = f"PXI {payload['product']['category']} · opportunities={payload['total_opportunities']} · deferred={len(payload['deferred_opportunities'])} · requires_authorization={len(payload['requires_authorization'])}"
+            elif action == "discover":
+                product = pxi.reconstruct_product(project, args.request or "")
+                opportunities = pxi.evaluate_opportunities(pxi.discover_opportunities(project, args.request or "", frame=product), product)
+                payload = {"ok": True, "domain": "PXI", "product": product, "total_opportunities": len(opportunities), "opportunities": opportunities}
+                human = f"PXI discovered {len(opportunities)} opportunities for {product['category']} ({product['lifecycle']})"
+            elif action == "audit":
+                payload = pxi.quality_audit(project, args.request or "", measurements=measurements)
+                human = f"PXI audit: overall={payload['overall_status']} findings={len(payload['findings'])} verified_runtime={payload['verified_runtime']}"
+            elif action == "validate":
+                product = pxi.reconstruct_product(project, args.request or "")
+                opps = pxi.discover_opportunities(project, args.request or "", frame=product)
+                audit = pxi.quality_audit(project, args.request or "", frame=product, opportunities=opps, measurements=measurements)
+                payload = pxi.validation_plan(project, args.request or "", product, opps, audit)
+                human = f"PXI validation plan: methods={', '.join(m['method'] for m in payload['methods'])} · executed=0"
+            else:
+                out_dir = args.out or str(project / ".neuroforge" / "pxi")
+                payload = pxi.run_pxi(project, args.request or "", mode="full", measurements=measurements, output_dir=out_dir, research_notes=args.research_note or None)
+                human = f"PXI {payload['product']['category']} · opportunities={payload['total_opportunities']} · deferred={payload['deferred_count']} · audit={payload['audit']['overall_status']} · artifacts={payload['artifacts']['directory']}"
+            _emit(payload, as_json, human)
         elif cmd == "review":
             project = _require_project(args.project)
             diff_stat = _run_git(["diff", "--stat"], project)
@@ -543,7 +785,7 @@ def main(argv: list[str] | None = None) -> int:
             _emit(payload, as_json, json.dumps(payload["dimensions"], ensure_ascii=False, indent=2))
         elif cmd == "assist":
             host = _parse_assist_host(args.host_capability)
-            capabilities = [{"name": n, "optional": True} for n in ("route_maps", "project_scan", "impact_analysis", "static_security_scan", "quality_gate", "mcp_tools", "project_memory", "product_domains")]
+            capabilities = [{"name": n, "optional": True} for n in ("route_maps", "project_scan", "impact_analysis", "static_security_scan", "quality_gate", "mcp_tools", "project_memory", "product_domains", "deep_source_intelligence", "precision_engineering_safe_modification", "adaptive_exploration_anti_fixation", "product_experience_intelligence")]
             payload = {
                 "ok": True,
                 "identity": IDENTITY,

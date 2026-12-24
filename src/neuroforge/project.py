@@ -178,4 +178,10 @@ def capabilities_payload() -> dict[str, Any]:
             status = cells[1].strip("`").lower()
             home = cells[2]
             rows.append({"command": cmd, "status": status, "home": home})
-    return {"ok": True, "engine_version": __version__, "command_count": len(rows), "commands": rows}
+    native = [
+        {"command": "dsi", "mcp_tool": "dsi", "status": "runtime", "home": "13_deep_source_intelligence/CONTEXT.md"},
+        {"command": "pesm", "mcp_tool": "pesm", "status": "runtime", "home": "14_precision_engineering/CONTEXT.md"},
+        {"command": "aeaf", "mcp_tool": "aeaf", "status": "runtime", "home": "15_adaptive_exploration/CONTEXT.md"},
+        {"command": "pxi", "mcp_tool": "pxi", "status": "runtime", "home": "16_product_experience_intelligence/CONTEXT.md"},
+    ]
+    return {"ok": True, "engine_version": __version__, "command_count": len(rows), "commands": rows, "native_commands": native}

@@ -14,10 +14,11 @@ Studio's `NeuroForgeBridge` invokes `python -m neuroforge` (or the frozen interc
 | `plan` | `plan --json --project PATH [--mode MODE] -- REQUEST` | `mode`, `intent.mode`, `blueprint.goal`, `blueprint.steps[].title/description`, `blueprint.acceptance_criteria`, `blueprint.risks`, `discovered_requirements[].title/coverage`, `gate.status` |
 | `analyze` | `analyze --json --project PATH` | `overview.file_count/symbol_count/edge_count/test_file_count/parse_errors/largest_files`, `architecture.stack/primary_language`, `routes`, `models`, `test_files` |
 | `security` | `security --json --project PATH` | `findings[].severity/title/file/line`, `high_or_critical` |
-| `verify` | `verify --json --project PATH --label L [--test-cmd C] [--lint-cmd C] [--url U]` | `status`, `gate.summary`, `findings`, `evidence_file` |
+| `verify` | `verify --json --project PATH --label L [--test-cmd C] [--lint-cmd C] [--url U] [--pesm-baseline B]` | `status`, `gate.summary`, `findings`, `evidence_file`, optional `pesm_audit` |
 | `impact` | `impact --json --project PATH [--depth N] FILES...` | `risk`, `risk_reasons`, `direct_dependents`, `transitive_dependents`, `affected_tests`, `affected_routes`, `migration_required` |
 | `deps` | `deps --json --project PATH` | `total_dependencies`, `pinned_dependencies`, `manifests`, `dependencies`, `unresolved_references` |
 | `assist` | `assist --json` | `identity`, `cognitive_sovereignty`, `decision_authority`, `assistance_role`, `principles`, `capabilities`, `host_capabilities` |
-| `mcp` | `mcp --project PATH` | newline JSON-RPC, 14 tools, serverInfo name `neuroforge` |
+| `mcp` | `mcp --project PATH` | newline JSON-RPC, 18 tools (14 legacy-compatible + `dsi`, `pesm`, `aeaf`, `pxi`), serverInfo name `neuroforge` |
+| native | `dsi`, `pesm`, `aeaf`, `pxi` | New optional CLI/MCP capabilities; existing fields above remain backward compatible |
 
-Version is read from `neuroforge.__version__` (`2.0.0b1`, displayed as `2.0.0-beta.1`). Studio must still inject a fresh plan+analyze(+security when relevant) on every model prompt.
+Version is read from `neuroforge.__version__` (`2.0.0b1`, displayed as `2.0.0-beta.1`). Studio must still inject a fresh plan+analyze(+security when relevant) on every model prompt. The new `plan` fields (`dsi`, `pesm`, `aeaf`, `pxi`) are additive; existing consumers continue to work.
