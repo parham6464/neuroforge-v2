@@ -9,7 +9,18 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import ASSISTANCE_ROLE, COGNITIVE_SOVEREIGNTY, DECISION_AUTHORITY, IDENTITY, __version__, aeaf, dsi, pesm, pxi
+from . import (
+    ASSISTANCE_ROLE,
+    COGNITIVE_SOVEREIGNTY,
+    DECISION_AUTHORITY,
+    IDENTITY,
+    __version__,
+    aeaf,
+    dsi,
+    ere,
+    pesm,
+    pxi,
+)
 from .analyzer import analyze_project
 from .deps import dependency_inventory
 from .impact import analyze_impact
@@ -47,7 +58,7 @@ IMPLEMENTED = {
     "repair", "improve", "resume", "mission-status", "maturity", "verify", "review", "security", "deps",
     "benchmark-engineering", "self-guard", "benchmark-ai-first", "assist", "memory", "tech", "research",
     "sources", "capabilities", "agents", "mcp", "route", "context", "map", "guide", "business-analyze",
-    "health", "security-audit", "dsi", "pesm", "aeaf", "pxi",
+    "health", "security-audit", "dsi", "pesm", "aeaf", "pxi", "ere",
 }
 
 
@@ -355,6 +366,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", "--output-dir", dest="out")
     p.add_argument("--measurements", help="JSON object of measured performance values (never invented by the runtime)")
     p.add_argument("--research-note", action="append", default=[])
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("ere", help="Evolution & Release Engineering: version inventory, contract/schema compatibility, risk, release/rollback/deprecation planning")
+    p.add_argument("action", nargs="?", choices=list(ere.ERE_MODES), default="inventory")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--old-contract", help="Old JSON contract schema, sample JSON file path, or raw JSON")
+    p.add_argument("--new-contract", help="New JSON contract schema, sample JSON file path, or raw JSON")
+    p.add_argument("--direction", choices=list(ere.CONTRACT_DIRECTIONS), default="response")
+    p.add_argument("--schema-name", default="")
+    p.add_argument("--migration-file", action="append", default=[])
+    p.add_argument("--backup-verified", action="store_true")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--deprecation-action", choices=["list", "create", "assess", "transition"], default="list")
+    p.add_argument("--item-id", default="")
+    p.add_argument("--payload", help="JSON object for deprecation create/assess/transition data")
+    p.add_argument("--as-of", default="")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
     p = sub.add_parser("review", help="Read-only diff review checklist")
@@ -751,6 +779,48 @@ def main(argv: list[str] | None = None) -> int:
                 payload = pxi.run_pxi(project, args.request or "", mode="full", measurements=measurements, output_dir=out_dir, research_notes=args.research_note or None)
                 human = f"PXI {payload['product']['category']} · opportunities={payload['total_opportunities']} · deferred={payload['deferred_count']} · audit={payload['audit']['overall_status']} · artifacts={payload['artifacts']['directory']}"
             _emit(payload, as_json, human)
+        elif cmd == "ere":
+            project = _require_project(args.project)
+            if args.action == "deprecation":
+                payload_data = json.loads(args.payload) if args.payload else {}
+                payload = ere.manage_deprecation(project, args.deprecation_action, item_id=args.item_id, data=payload_data, as_of=args.as_of or None)
+                if args.deprecation_action == "list":
+                    human = f"ERE deprecations={payload.get('count', 0)} - never removed automatically"
+                elif payload.get("ok") and payload.get("item"):
+                    human = f"ERE deprecation {payload['item'].get('target')}: lifecycle={payload['item'].get('lifecycle')} removed={payload.get('item', {}).get('removed')}"
+                else:
+                    human = "ERE deprecation: " + str(payload.get("error") or "blocked") + " " + "; ".join(payload.get("blockers") or [])
+                _emit(payload, as_json, human)
+                if not payload.get("ok"):
+                    code = 1
+            else:
+                payload = ere.run_ere(
+                    project,
+                    args.request or "",
+                    mode=args.action,
+                    old_contract=args.old_contract,
+                    new_contract=args.new_contract,
+                    direction=args.direction,
+                    schema_name=args.schema_name,
+                    migration_files=args.migration_file or None,
+                    backup_verified=bool(args.backup_verified),
+                    output_dir=args.out,
+                )
+                if args.action == "inventory":
+                    s = payload["summary"]
+                    human = f"ERE inventory: app={s['application_versions']} api={s['api_contract_versions']} migrations={s['schema_migrations']} clients={s['discovered_clients']} topology={s['deployment_topology']} zero-downtime-evidence={s['zero_downtime_evidence']}"
+                elif args.action == "contracts":
+                    human = f"ERE contracts ({payload['direction']}): {payload['compatibility']} - breaking={payload['breaking_count']} versioning_needed={payload['versioning_needed']} risk={payload['risk']}"
+                elif args.action == "schema":
+                    human = f"ERE schema: migrations={payload['migration_count']} risk={payload['risk']} reversible={payload['reversible_overall']} destructive={len(payload['destructive_operations'])}"
+                elif args.action == "risk":
+                    human = f"ERE risk: {payload['risk']['level']} - workflow_required={payload['workflow_required']} - triggers={', '.join(payload['triggers'].get('triggers') or [])}"
+                else:
+                    if not payload.get("workflow_required"):
+                        human = f"ERE {args.action}: workflow not required - {payload.get('skip_reason', '')}"
+                    else:
+                        human = f"ERE {args.action}: risk={payload['risk']['level']} release_strategy={payload.get('deployment_strategy', {}).get('recommended_strategy')} gates={len(payload.get('release_gates') or [])} artifacts={(payload.get('artifacts') or {}).get('directory') or 'not_written'}"
+                _emit(payload, as_json, human)
         elif cmd == "review":
             project = _require_project(args.project)
             diff_stat = _run_git(["diff", "--stat"], project)
@@ -785,7 +855,7 @@ def main(argv: list[str] | None = None) -> int:
             _emit(payload, as_json, json.dumps(payload["dimensions"], ensure_ascii=False, indent=2))
         elif cmd == "assist":
             host = _parse_assist_host(args.host_capability)
-            capabilities = [{"name": n, "optional": True} for n in ("route_maps", "project_scan", "impact_analysis", "static_security_scan", "quality_gate", "mcp_tools", "project_memory", "product_domains", "deep_source_intelligence", "precision_engineering_safe_modification", "adaptive_exploration_anti_fixation", "product_experience_intelligence")]
+            capabilities = [{"name": n, "optional": True} for n in ("route_maps", "project_scan", "impact_analysis", "static_security_scan", "quality_gate", "mcp_tools", "project_memory", "product_domains", "deep_source_intelligence", "precision_engineering_safe_modification", "adaptive_exploration_anti_fixation", "product_experience_intelligence", "evolution_release_engineering")]
             payload = {
                 "ok": True,
                 "identity": IDENTITY,

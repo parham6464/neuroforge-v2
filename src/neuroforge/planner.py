@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import IDENTITY, __version__, aeaf, dsi, pesm, pxi
+from . import IDENTITY, __version__, aeaf, dsi, ere, pesm, pxi
 from .analyzer import scan_project
 from .domains import discover_requirements
 from .paths import workspace_root
@@ -72,9 +72,11 @@ def _risks(mode: str, route: dict[str, Any], domains: list[dict[str, Any]]) -> l
         risks.insert(0, "Read-only boundary: do not edit project files while inspecting.")
     if any(item.get("domain") in {"payments_fintech", "ecommerce", "booking_reservation"} for item in domains):
         risks.append("Money/booking integrity: duplicate submissions, callbacks and concurrent stock/slot updates need explicit tests.")
-    if any(item["id"] in {"NF-05", "NF-06", "NF-15"} for item in route["maps"]):
+    if any(item["id"] in {"NF-05", "NF-06", "NF-15", "NF-18"} for item in route["maps"]):
         risks.append("Verification gap: browser/database/security checks may be missing if only unit tests are run.")
         risks.append("Production safety: assume real users, data, public contracts and existing UI conventions; additional modifications require explicit justification and scope audit.")
+    if any(item["id"] == "NF-18" for item in route["maps"]):
+        risks.append("Release safety: code rollback and database rollback are different; destructive migrations and external side effects require Expand/Contract, verified restore evidence and explicit production approval.")
     if any(item["id"] == "NF-14" for item in route["maps"]):
         risks.append("Untrusted source: never execute external repository code on the host; inspect license/provenance and security before capability transfer.")
     if any(item["id"] == "NF-17" for item in route["maps"]) or route["mode"] == "full_engineering":
@@ -133,6 +135,19 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
             extra_pxi = map_by_id("NF-17", root)
             if extra_pxi:
                 route["maps"].append(extra_pxi)
+    ere_advice = ere.planner_advice(project, text, scanned=scanned)
+    if ere_advice.get("apply") and not any(item["id"] == "NF-18" for item in route["maps"]):
+        extra_ere = map_by_id("NF-18", root)
+        if extra_ere:
+            insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] == "NF-06"), len(route["maps"]))
+            route["maps"].insert(insert_at, extra_ere)
+            route["matched_routes"].append({"signals": "ERE evolution/release signal", "mode_hint": "any", "maps": ["NF-18"], "hits": ere_advice.get("triggers") or []})
+    # Keep the release-engineering route before the final verification gate even when the routing table matched it.
+    if any(item["id"] == "NF-18" for item in route["maps"]):
+        ere_map_obj = next(item for item in route["maps"] if item["id"] == "NF-18")
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-18"]
+        gate_index = next((index for index, item in enumerate(route["maps"]) if item["id"] == "NF-06"), len(route["maps"]))
+        route["maps"].insert(gate_index, ere_map_obj)
     base_route_ids = {item["id"] for item in select_route(text, route["mode"], root)["maps"]}
     steering = steering_context(text, route["mode"], root, extra_map_ids=[item["id"] for item in route["maps"] if item["id"] not in base_route_ids])
     steps: list[dict[str, Any]] = []
@@ -171,6 +186,9 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
     risks = _risks(route["mode"], route, domain_result["domains"])
     if aeaf_advice.get("fixation_detected"):
         risks.insert(0, "AEAF fixation detected: do not repeat the same strategy family; run independent reasoning/reset and record evidence for the next strategy.")
+    if ere_advice.get("apply"):
+        risks.insert(0, "ERE evolution risk: compare old/new contracts and migration operations, preserve legacy clients with adapters/Expand-Contract, verify backup/restore and rollback, and never execute production migrations/deployments without explicit approval.")
+        acceptance.append("ERE: compatibility impact, migration safety, deployment feasibility and rollback/forward-fix plan are evidenced; release gates remain unverified until real checks pass.")
     requirements = domain_result["requirements"]
     blueprint = {
         "goal": text,
@@ -219,6 +237,7 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         "pesm": pesm_scope,
         "aeaf": aeaf_advice,
         "pxi": pxi_advice,
+        "ere": ere_advice,
         "findings": [],
         "evidence": [],
         "gate": {

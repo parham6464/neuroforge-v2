@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, aeaf, dsi, pesm, pxi
+from . import __version__, aeaf, dsi, ere, pesm, pxi
 from .analyzer import analyze_project
 from .impact import analyze_impact
 from .memory import add_memory, search_memory
@@ -50,6 +50,10 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "pxi": {
         "description": "Product Experience Intelligence: reconstruct product context, discover broad implicit opportunities without premature filtering, run evidence-based Product Quality Audit, build category-appropriate validation plans and a scoped execution plan that preserves deferred/authorization-gated opportunities.",
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["brief", "discover", "audit", "validate", "run"]}, "request": {"type": "string"}, "measurements": {"type": "object"}, "output_dir": {"type": "string"}, "research_notes": {"type": "array", "items": {"type": "string"}}}},
+    },
+    "ere": {
+        "description": "Evolution & Release Engineering: version/API/schema/client/deployment inventory, direction-aware JSON contract compatibility and adapters, Expand/Contract migration analysis, risk-based release/rollback/deployment planning, deprecation lifecycle and feature flags. Analysis/planning only; never runs production migrations or deployments.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["inventory", "contracts", "schema", "risk", "plan", "run", "deprecation"]}, "request": {"type": "string"}, "old_contract": {"type": ["object", "string"], "description": "Old JSON schema, OpenAPI doc or sample JSON (object or JSON/file path string)"}, "new_contract": {"type": ["object", "string"]}, "direction": {"type": "string", "enum": list(ere.CONTRACT_DIRECTIONS)}, "schema_name": {"type": "string"}, "migration_files": {"type": "array", "items": {"type": "string"}}, "backup_verified": {"type": "boolean"}, "output_dir": {"type": "string"}, "deprecation_action": {"type": "string", "enum": ["list", "create", "assess", "transition"]}, "item_id": {"type": "string"}, "data": {"type": "object"}, "as_of": {"type": "string"}}},
     },
     "inspect": {
         "description": "Read-only Report Mode route and scan; no project source files are edited.",
@@ -223,6 +227,25 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
             return pxi.validation_plan(project, request_text, product, opps, audit)
         out_dir = args.get("output_dir") or str(Path(project).expanduser().resolve() / ".neuroforge" / "pxi")
         return pxi.run_pxi(project, request_text, mode="full", measurements=measurements, output_dir=out_dir, research_notes=list(args.get("research_notes") or []))
+    if name == "ere":
+        action = str(args.get("action") or "inventory")
+        if action == "deprecation":
+            result = ere.manage_deprecation(project, str(args.get("deprecation_action") or "list"), item_id=str(args.get("item_id") or ""), data=args.get("data") if isinstance(args.get("data"), dict) else {}, as_of=str(args.get("as_of") or "") or None)
+            if not result.get("ok") and "blockers" in result:
+                return {**result, "error": result.get("error") or "Deprecation transition is blocked by unmet prerequisites."}
+            return result
+        return ere.run_ere(
+            project,
+            str(args.get("request") or ""),
+            mode=action,
+            old_contract=args.get("old_contract"),
+            new_contract=args.get("new_contract"),
+            direction=str(args.get("direction") or "response"),
+            schema_name=str(args.get("schema_name") or ""),
+            migration_files=list(args.get("migration_files") or []) or None,
+            backup_verified=bool(args.get("backup_verified")),
+            output_dir=args.get("output_dir"),
+        )
     if name == "inspect":
         return build_plan(project, str(args.get("request") or "Inspect this project."), "report", command="inspect")
     if name == "repair":
@@ -269,7 +292,7 @@ def handle_message(message: dict[str, Any], default_project: str) -> dict[str, A
                 "protocolVersion": params.get("protocolVersion") or "2024-11-05",
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "neuroforge", "version": __version__},
-                "instructions": "NeuroForge v2 (ICM workspace). Start with plan or analyze; use dsi for deep source/feature/transfer intelligence, pesm for safe modification scope/audit, aeaf for anti-fixation exploration state, pxi for product completeness/UX/audit/validation; only verify PASS counts as complete.",
+                "instructions": "NeuroForge v2 (ICM workspace). Start with plan or analyze; use dsi for deep source/feature/transfer intelligence, pesm for safe modification scope/audit, aeaf for anti-fixation exploration state, pxi for product completeness/UX/audit/validation, ere for API/schema evolution, compatibility, release and rollback planning; only verify PASS counts as complete.",
             },
         )
     if method == "ping":

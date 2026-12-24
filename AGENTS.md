@@ -26,18 +26,19 @@ An ICM workspace that is also the NeuroForge engine. The folder is the architect
 | `09_product/` | ten domain knowledge packs and the domain workbook |
 | `10_memory/` | project decisions, lessons, sessions and handover templates |
 | `11_operations/` | delivery, cost, capacity, runbook, load test, OpenAPI and research radar |
-| `12_capabilities/` | legacy-command map, MCP tools, native DSI/PESM/AEAF/PXI command map, assistance contract and coverage workbook |
+| `12_capabilities/` | legacy-command map, MCP tools, native DSI/PESM/AEAF/PXI/ERE command map, assistance contract and coverage workbook |
 | `13_deep_source_intelligence/` | DSI: source acquisition, code archaeology, architecture/feature discovery, graphs, capability transfer, provenance and licensing |
 | `14_precision_engineering/` | PESM: change scope, minimal-change, consistency, production safety, baseline/regression and diff/scope audit |
 | `15_adaptive_exploration/` | AEAF: exploration state, strategy diversity, anti-fixation, independent reasoning, hypotheses/experiments and planner integration |
 | `16_product_experience_intelligence/` | PXI: product understanding, broad opportunity discovery, UX/performance/workflow intelligence, Product Quality Audit and real validation |
+| `17_evolution_release_engineering/` | ERE: version inventory, API/contract compatibility and adapters, Expand/Contract schema migrations, release/rollback/deprecation/feature-flag plans |
 | `_templates/` | blank starters copied into projects and runs |
 | `_tools/` | link checker, indexer, validator, walk test and workbook builder |
 | `src/neuroforge/` | thin runtime: router, project scan, quality gate, CLI and MCP |
 
 ## Native engineering domains
 
-DSI, PESM, AEAF and PXI are native and evidence-backed: use `neuroforge dsi`, `neuroforge pesm`, `neuroforge aeaf`, `neuroforge pxi` (or MCP tools `dsi`, `pesm`, `aeaf`, `pxi`). DSI understands external sources broadly; PESM modifies narrowly with production safety; AEAF changes direction when evidence shows fixation; PXI discovers implicit product/experience requirements and audits complete products beyond explicitly requested features. Documentation never replaces executed tests and fresh evidence.
+DSI, PESM, AEAF, PXI and ERE are native and evidence-backed: use `neuroforge dsi`, `neuroforge pesm`, `neuroforge aeaf`, `neuroforge pxi`, `neuroforge ere` (or MCP tools `dsi`, `pesm`, `aeaf`, `pxi`, `ere`). DSI understands external sources broadly; PESM modifies narrowly with production safety; AEAF changes direction when evidence shows fixation; PXI discovers implicit product/experience requirements and audits complete products beyond explicitly requested features; ERE keeps API/schema/client contracts and production releases compatible over time (compatibility adapters, Expand/Contract, risk-based release/rollback/deprecation planning) and never executes production migrations/deployments automatically. Documentation never replaces executed tests and fresh evidence.
 
 ## The one rule
 

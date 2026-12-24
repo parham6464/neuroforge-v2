@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from . import ere
 from .analyzer import is_test_path, scan_project
 
 
@@ -91,6 +92,7 @@ def analyze_impact(project_path: str | Path, changed_files: list[str], symbols: 
         reasons.append("Only the changed file(s) are indexed; no dependents or tests were found, which may be an indexing limitation")
     risk = "high" if risk_score >= 5 else ("medium" if risk_score >= 2 else "low")
     risk_reasons = reasons
+    evolution_impact = ere.quick_impact(project, changed + unknown)
     return {
         "ok": True,
         "project": str(project),
@@ -106,5 +108,6 @@ def analyze_impact(project_path: str | Path, changed_files: list[str], symbols: 
         "migration_required": migration_required,
         "risk": risk,
         "risk_reasons": risk_reasons,
-        "note": "Static import graph only; dynamic imports/reflection/external consumers remain unknowns.",
+        "evolution_impact": evolution_impact,
+        "note": "Static import graph only; dynamic imports/reflection/external consumers remain unknowns. Evolution impact is advisory and requires contract/migration evidence.",
     }
