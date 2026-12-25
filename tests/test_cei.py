@@ -297,3 +297,91 @@ def test_cei_trends_evidence_aware_planner_artifacts_cli_and_mcp(tmp_path: Path)
     assert mcp_sched["resolved_theme_id"] == "brand_default" and mcp_sched["using_fallback"] is True
     caps = json.loads(run_cli(["capabilities", "--json"]).stdout.decode("utf-8"))
     assert any(item["command"] == "cei" and item["mcp_tool"] == "cei" for item in caps["native_commands"])
+
+
+def test_cei_design_diversity_engine_and_anti_generic_fingerprint(tmp_path: Path) -> None:
+    project = make_ui_project(tmp_path / "div")
+    luxury = cei.design_directions(project, "Build a luxury fashion boutique ecommerce store with an editorial premium look")
+    assert luxury["selected_direction"]["id"] == "editorial_luxury"
+    assert len(luxury["directions"]) == 3 and luxury["directions_are_distinct"] is True
+    ids = [d["id"] for d in luxury["directions"]]
+    assert len(set(ids)) == 3
+    for pair in luxury["pairwise_diversity"]:
+        assert pair["different_layout"] and pair["different_palette"]
+    for d in luxury["directions"]:
+        assert d["layout_archetype"] and d["palette_family"] and d["typography"] and d["signature_components"] and d["anti_generic_guardrails"]
+        assert d["theme_validation"] is True and d["status"] == "proposed_direction"
+        assert set(d["distinctiveness_attributes"]) == {"layout", "palette_family", "typography", "image_treatment", "shape_motion"}
+    assert luxury["generic_ai_patterns_to_avoid"] and any("purple" in x.lower() for x in luxury["generic_ai_patterns_to_avoid"])
+    assert luxury["visual_verification"] == "not_performed"
+    assert "not an automatic redesign" in luxury["selection_rule"] or "owner to confirm" in luxury["selection_rule"]
+
+    fintech = cei.design_directions(project, "Build a fintech trading dashboard with analytics data tables and reports")
+    assert fintech["selected_direction"]["id"] == "data_precision"
+    assert "data_precision" in [d["id"] for d in fintech["directions"]]
+    assert fintech["selected_direction"]["id"] != luxury["selected_direction"]["id"], "different business domains must not default to the same visual direction"
+    saas = cei.design_directions(project, "Design a clean minimal SaaS dashboard for project management")
+    assert saas["selected_direction"]["id"] in {"data_precision", "minimal_architectural"}
+    rest = cei.design_directions(project, "Build a warm artisanal cafe and restaurant website with menu and story")
+    assert rest["selected_direction"]["id"] in {"warm_craft", "immersive_storytelling"}
+    for item in (fintech, saas, rest):
+        assert item["directions_are_distinct"] is True
+
+    # Static fingerprint / anti-generic tells on a typical purple-gradient rounded-card front-end
+    generic = tmp_path / "generic_ui"
+    (generic / "src").mkdir(parents=True)
+    css = """:root { --primary: #7c3aed; --accent: #6366f1; }
+    body { font-family: Inter, sans-serif; }
+    .hero { text-align: center; background: linear-gradient(135deg, #667eea, #764ba2); }
+    .btn { background: linear-gradient(90deg, #8b5cf6, #6366f1); }
+    .card { border-radius: 24px; box-shadow: 0 8px 24px rgba(99,102,241,.2); }
+    """
+    (generic / "src" / "styles.css").write_text(css, encoding="utf-8")
+    (generic / "src" / "App.tsx").write_text(
+        "export function App(){ return <main className='hero text-center'><h1>AI Platform</h1><div className='grid grid-cols-3'>{[1,2,3,4,5,6].map(i => <div key={i} className='card rounded-2xl bg-gradient-to-r from-purple-500 to-indigo-500'><h3>Feature</h3></div>)}</div></main> }\n",
+        encoding="utf-8",
+    )
+    audit = cei.design_diversity_audit(generic)
+    fp = audit["design_fingerprint"]
+    assert fp["schema"] == "cei-design-fingerprint/v1"
+    assert "purple_indigo" in fp["palette_families"]
+    assert fp["layout_style"] in {"centered_hero", "structured_grid"}
+    assert fp["typography_style"] == "sans_only"
+    assert audit["generic_ai_tells"], "purple gradients + rounded 3-col cards + centered hero must produce anti-generic tells"
+    assert any("purple" in x.lower() or "rounded" in x.lower() for x in audit["generic_ai_tells"])
+    assert audit["distinctiveness"]["static_score"] < 1.0
+    assert audit["visual_verification"] == "not_performed" and any("browser" in r.lower() or "screenshots" in r.lower() for r in audit["recommendations"])
+    # Cross-project history overlap raises a warning instead of silently repeating the same design
+    overlap = cei.design_diversity_audit(generic, history=[{"project": "old-shop", "design_fingerprint": fp}])
+    assert overlap["overlap_risk_vs_history"] == "high"
+    assert overlap["overlaps"][0]["project"] == "old-shop" and overlap["overlaps"][0]["similarity"] == 1.0
+    assert overlap["distinctiveness"]["static_score"] < audit["distinctiveness"]["static_score"]
+    assert any("previously delivered" in r.lower() or "fingerprint" in r.lower() for r in overlap["recommendations"])
+    # clean editorial project has fewer / no generic tells
+    clean = make_ui_project(tmp_path / "editorial_clean", messy_css=False)
+    (clean / "src" / "styles.css").write_text(
+        ":root { --bg: #f6f4ef; --text: #1a1917; --accent: #b08d57; }\n.hero { display: grid; grid-template-columns: 7fr 5fr; text-align: left; } h1 { font-family: Georgia, serif; font-size: 56px; }\n@media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }\n",
+        encoding="utf-8",
+    )
+    clean_audit = cei.design_diversity_audit(clean)
+    assert clean_audit["generic_ai_tells"] == []
+    assert clean_audit["design_fingerprint"]["typography_style"] == "serif_display"
+    assert clean_audit["design_fingerprint"]["layout_style"] == "editorial_asymmetric"
+    assert clean_audit["distinctiveness"]["static_score"] >= audit["distinctiveness"]["static_score"]
+
+    # full run artifacts include design directions + diversity
+    payload = cei.run_cei(clean, "Build a boutique fashion shop with editorial storytelling", mode="run")
+    art = Path(payload["artifacts"]["directory"])
+    assert (art / "DESIGN_DIRECTIONS.md").is_file() and (art / "DESIGN_DIRECTIONS.json").is_file()
+    assert payload["selected_design_direction"]["id"] == "editorial_luxury"
+    assert len(payload["design_direction_ids"]) == 3
+    assert payload["design_diversity"]["design_fingerprint"]["typography_style"] == "serif_display"
+    md = (art / "DESIGN_DIRECTIONS.md").read_text(encoding="utf-8")
+    assert "Design Directions" in md and "not_performed" in md
+    # CLI + MCP expose directions
+    cli_dirs = json.loads(run_cli(["cei", "directions", "--project", str(clean), "--request", "fintech analytics dashboard with reports", "--json"]).stdout.decode("utf-8"))
+    assert cli_dirs["mode"] == "directions" and cli_dirs["selected_direction"]["id"] == "data_precision" and "design_diversity" in cli_dirs
+    from neuroforge.mcp import TOOL_SCHEMAS, call_tool
+    assert "directions" in TOOL_SCHEMAS["cei"]["inputSchema"]["properties"]["action"]["enum"]
+    mcp_dirs = call_tool("cei", {"action": "directions", "request": "restaurant cafe warm artisanal menu"}, str(clean))
+    assert mcp_dirs["ok"] and mcp_dirs["directions_are_distinct"] is True

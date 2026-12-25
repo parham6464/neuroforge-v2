@@ -1233,6 +1233,8 @@ def main(argv: list[str] | None = None) -> int:
                 human = f"CEI asset plan ({payload['theme_id']}): roles={', '.join(a['role'] for a in payload['assets'])}"
             elif args.action == "trends":
                 human = f"CEI trends: evaluated={payload['trend_count']} verdicts={[t['verdict'] for t in payload['trends']]} (no fabricated popularity)"
+            elif args.action == "directions":
+                human = f"CEI design directions: selected={payload['selected_direction']['id']} · explored={', '.join(d['id'] for d in payload['directions'])} · distinct={payload['directions_are_distinct']} · static_distinctiveness={payload['design_diversity']['distinctiveness']['static_score']} (visual verification not performed)"
             else:
                 human = f"CEI {payload['profile']['product_category']}: opportunities={payload['opportunity_counts']} themes={len(payload['theme_presets'])} events={payload['events']} aesthetic={payload['aesthetic']['status']} visual_verification=not_performed artifacts={payload['artifacts']['directory']}"
             _emit(payload, as_json, human)

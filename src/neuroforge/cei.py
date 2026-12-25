@@ -22,7 +22,7 @@ from . import csae
 from .analyzer import scan_project
 from .nfutil import clip, now, read, write_json
 
-CEI_MODES = ["run", "opportunities", "themes", "events", "schedule", "aesthetic", "studio", "assets", "trends"]
+CEI_MODES = ["run", "opportunities", "themes", "events", "schedule", "aesthetic", "studio", "assets", "trends", "directions"]
 VALUE_CLASSES = ["HIGH_VALUE", "CONTEXTUALLY_USEFUL", "EXPERIMENTAL", "LOW_VALUE", "NOT_RECOMMENDED"]
 
 SAFE_TOKEN_PATTERNS = {
@@ -237,6 +237,265 @@ def discover_opportunities(project: Path, request: str = "", profile: dict[str, 
         "opportunities": ops, "recommended": [o["id"] for o in ops if o["value_class"] in {"HIGH_VALUE", "CONTEXTUALLY_USEFUL"}],
         "not_recommended": [{"id": o["id"], "title": o["title"], "reason": o["rationale"]} for o in ops if o["value_class"] == "NOT_RECOMMENDED"],
         "note": "Opportunities are context-aware engineering proposals derived from the product category and request; they are not implemented capabilities. Implement only authorized, valuable scope.",
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# Design Diversity Engine — distinct, product-appropriate visual directions (not one generic template)
+# ---------------------------------------------------------------------------------------------
+DESIGN_DIRECTION_LIBRARY: dict[str, dict[str, Any]] = {
+    "editorial_luxury": {
+        "title": "ادیتوریال لوکس", "title_en": "Editorial Luxury",
+        "best_for": ["ecommerce", "restaurant", "corporate_site"], "palette_family": "warm neutral + ink + muted gold",
+        "theme_id": "premium_editorial", "layout_archetype": "asymmetric editorial split + full-bleed photography + generous whitespace",
+        "typography": "serif display (or high-contrast Persian display) paired with a clean neutral sans; large scale contrast (1.33 ratio)",
+        "image_treatment": "large art-directed photography, hairline frames, slow fade-in, no glossy 3D blobs",
+        "shape_motion": "small radius (6px), hairline borders, minimal motion (180ms) reserved for image reveals",
+        "signature_components": ["editorial-hero", "numbered-story-chapters", "lookbook-grid", "quiet-quote-block", "hairline-divider"],
+        "guardrails": ["do not reuse on dashboards or data-heavy screens", "never fill space with random gradient cards", "keep product photos dominant, not UI chrome"],
+        "best_for_reason": "Luxury & crafted products sell through restraint, whitespace and photography rather than badges and bright buttons.",
+        "keywords": ["luxury", "premium", "boutique", "fashion", "fine dining", "لوکس", "پرمیوم", "بوتیک", "فشن"],
+    },
+    "minimal_architectural": {
+        "title": "مینیمال معمارانه", "title_en": "Minimal Architectural",
+        "best_for": ["saas", "corporate_site", "service_app", "fintech"], "palette_family": "paper + ink + single warm accent",
+        "theme_id": "brand_default", "layout_archetype": "structured 12-column grid with strong alignment, bento only when content demands it, calm surfaces",
+        "typography": "one sans family with 3 weights; tabular numerals for data; crisp section eyebrows",
+        "image_treatment": "selective illustration or product UI screenshots; no stock-photo collages",
+        "shape_motion": "8–12px radius, 1px borders, subtle 160ms feedback only",
+        "signature_components": ["section-eyebrow", "metric-strip", "feature-matrix", "quiet-footer", "sticky-subnav"],
+        "guardrails": ["avoid floating decorative orbs and purple glow", "do not hide important information behind animation", "no rounded-card mosaic everywhere"],
+        "best_for_reason": "Clarity and trust; the visual identity comes from disciplined spacing and typography, not decoration.",
+        "keywords": ["minimal", "clean", "ساده", "مینیمال", "شرکتی", "corporate", "saas"],
+    },
+    "immersive_storytelling": {
+        "title": "روایت بصری غوطه‌ور", "title_en": "Immersive Storytelling",
+        "best_for": ["restaurant", "ecommerce", "corporate_site", "education"], "palette_family": "rich atmospheric dark with warm food/product accents",
+        "theme_id": "yalda_night", "layout_archetype": "full-bleed visual chapters, layered imagery, scroll-linked scenes with static fallbacks",
+        "typography": "expressive display headings + readable body; short lines; strong chapter numbers",
+        "image_treatment": "cinematic photography, textured backgrounds, optional short muted ambient video",
+        "shape_motion": "soft radius on floating elements; subtle scroll reveals; prefers-reduced-motion shows static chapters",
+        "signature_components": ["story-hero", "chapter-section", "dish-or-product-spotlight", "ambient-video-block", "gallery-strip"],
+        "guardrails": ["content must remain readable with animations disabled", "never hide pricing/ordering behind long scroll-only narratives", "avoid heavy parallax libraries"],
+        "best_for_reason": "Creates memory and emotional connection around sensory products and brand stories.",
+        "keywords": ["story", "storytelling", "immersive", "festive", "روایت", "غوطه", "داستان", "مناسبتی"],
+    },
+    "playful_energetic": {
+        "title": "شاد و پرانرژی", "title_en": "Playful Energetic",
+        "best_for": ["restaurant", "education", "service_app", "ecommerce"], "palette_family": "violet + coral + cream (saturated accents)",
+        "theme_id": "playful_fresh", "layout_archetype": "sticker-like blocks, oversized rounded shapes, off-grid collage energy, friendly density",
+        "typography": "rounded/geometric bold display + friendly sans; generous line-height",
+        "image_treatment": "cut-out photos, illustrated doodles, flat stickers; avoid glossy AI-style 3D icons unless brand-appropriate",
+        "shape_motion": "20–28px radius, springy 200ms feedback, small confetti/celebration moments with reduced-motion fallback",
+        "signature_components": ["hero-sticker-stack", "category-pill-bar", "celebratory-success-state", "fun-empty-state", "big-tap-targets"],
+        "guardrails": ["not for fintech/enterprise dashboards unless brand is explicitly youthful", "keep contrast ≥4.5:1 even with bright colors", "no manipulative gamification"],
+        "best_for_reason": "Welcoming and memorable for casual, youth-oriented and food brands; makes actions feel rewarding.",
+        "keywords": ["fun", "playful", "kids", "youth", "شاد", "جوان", "کودک", "بازیگونه"],
+    },
+    "data_precision": {
+        "title": "دقت داده‌محور", "title_en": "Data-Dense Precision",
+        "best_for": ["fintech", "saas", "service_app"], "palette_family": "deep slate + cyan/teal accent + semantic green/amber/red",
+        "theme_id": "summer_breeze", "layout_archetype": "dense information architecture, split panes, tabular numerals, compact toolbars, command palette",
+        "typography": "one neutral sans + monospace for numbers/codes; hierarchy through weight/size not color alone",
+        "image_treatment": "minimal imagery; data visualizations, sparklines and status chips as visual language",
+        "shape_motion": "6–10px radius, crisp separators, minimal motion except state feedback and chart transitions",
+        "signature_components": ["command-palette", "stat-card-sparkline", "dense-data-table", "filter-toolbar", "status-timeline"],
+        "guardrails": ["avoid playful rounded blobs", "ensure color-blind safe semantics and non-color status cues", "never trade information density for oversized hero sections"],
+        "best_for_reason": "Trust, speed and legibility; the beauty comes from precision and rhythm in dense data.",
+        "keywords": ["fintech", "finance", "dashboard", "analytics", "admin", "data", "مالی", "داشبورد", "داده", "گزارش"],
+    },
+    "warm_craft": {
+        "title": "گرم و دست‌ساز", "title_en": "Warm Craft",
+        "best_for": ["restaurant", "corporate_site", "education"], "palette_family": "earthy terracotta/olive + cream paper + deep brown ink",
+        "theme_id": "autumn_harvest", "layout_archetype": "organic textures, hand-crafted details, photo-forward menu/story blocks with relaxed rhythm",
+        "typography": "warm humanist sans + occasional handwritten/serif accent for short labels only",
+        "image_treatment": "natural-light food/materials photography, paper textures, illustrated dividers",
+        "shape_motion": "arch/organic frames, 12–18px radius, gentle 220ms hover/reveal",
+        "signature_components": ["organic-hero-mask", "menu-craft-list", "story-divider", "ingredient-callouts", "reservation-strip"],
+        "guardrails": ["keep menu/prices instantly scannable", "avoid rustic clichés if brand is modern", "optimize large photos aggressively"],
+        "best_for_reason": "Artisanal restaurants, cafés and heritage brands gain warmth and authenticity without looking templated.",
+        "keywords": ["restaurant", "cafe", "bakery", "artisan", "craft", "رستوران", "کافه", "سنتی", "غذا"],
+    },
+}
+CATEGORY_DIRECTION_FIT = {
+    "ecommerce": {"editorial_luxury": 5, "immersive_storytelling": 4, "minimal_architectural": 4, "playful_energetic": 3, "data_precision": 1, "warm_craft": 3},
+    "restaurant": {"warm_craft": 5, "immersive_storytelling": 5, "editorial_luxury": 4, "playful_energetic": 4, "minimal_architectural": 2, "data_precision": 1},
+    "corporate_site": {"minimal_architectural": 5, "editorial_luxury": 4, "immersive_storytelling": 4, "warm_craft": 3, "playful_energetic": 2, "data_precision": 2},
+    "saas": {"data_precision": 5, "minimal_architectural": 5, "editorial_luxury": 2, "playful_energetic": 2, "immersive_storytelling": 2, "warm_craft": 1},
+    "education": {"playful_energetic": 5, "immersive_storytelling": 4, "minimal_architectural": 4, "warm_craft": 3, "editorial_luxury": 2, "data_precision": 2},
+    "service_app": {"minimal_architectural": 5, "data_precision": 4, "playful_energetic": 3, "warm_craft": 3, "editorial_luxury": 2, "immersive_storytelling": 2},
+    "fintech": {"data_precision": 5, "minimal_architectural": 4, "editorial_luxury": 2, "immersive_storytelling": 1, "playful_energetic": 1, "warm_craft": 1},
+    "generic_business": {"minimal_architectural": 4, "editorial_luxury": 4, "immersive_storytelling": 3, "warm_craft": 3, "playful_energetic": 3, "data_precision": 2},
+}
+GENERIC_AI_PATTERNS = [
+    "default purple→indigo gradient on hero/buttons for every product",
+    "uniform rounded-2xl cards repeated in a 3-column grid for every section",
+    "same centered hero (badge + big headline + two buttons + screenshot) reused across unrelated industries",
+    "generic 3D blobs/icons that have no relationship to the business",
+    "identical font + palette + spacing on every generated project",
+    "decorative animation without purpose or reduced-motion fallback",
+]
+
+
+def design_directions(project: str | Path, request: str = "", *, count: int = 3) -> dict[str, Any]:
+    project = Path(project).expanduser().resolve()
+    profile = profile_product(project, request)
+    category = profile["product_category"]
+    text = str(request or "").lower()
+    fit = CATEGORY_DIRECTION_FIT.get(category, CATEGORY_DIRECTION_FIT["generic_business"])
+    scored: list[tuple[float, str]] = []
+    for did, info in DESIGN_DIRECTION_LIBRARY.items():
+        base = float(fit.get(did, 2))
+        kw = sum(1 for k in info["keywords"] if k.lower() in text)
+        score = base + min(3, kw * 1.5)
+        if profile.get("recommended_theme_direction") == "premium_editorial" and did == "editorial_luxury":
+            score += 1.5
+        if profile.get("recommended_theme_direction") == "playful_fresh" and did == "playful_energetic":
+            score += 1.5
+        scored.append((score, did))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    chosen = [did for _s, did in scored[: max(2, min(int(count or 3), 3))]]
+    directions: list[dict[str, Any]] = []
+    for rank, did in enumerate(chosen, start=1):
+        info = DESIGN_DIRECTION_LIBRARY[did]
+        theme = THEME_PRESETS[info["theme_id"]]
+        colors = theme["tokens"]["colors"]
+        directions.append({
+            "rank": rank, "id": did, "title": info["title"], "title_en": info["title_en"], "fit_score": round(next(s for s, d in scored if d == did), 2),
+            "fit_reason": info["best_for_reason"], "best_for": info["best_for"], "theme_id": info["theme_id"],
+            "palette_family": info["palette_family"], "palette": {k: colors[k] for k in ("bg", "surface", "text", "muted", "primary", "accent", "border")},
+            "typography": info["typography"], "layout_archetype": info["layout_archetype"], "image_treatment": info["image_treatment"],
+            "shape_motion": info["shape_motion"], "signature_components": info["signature_components"],
+            "anti_generic_guardrails": info["guardrails"], "do_not_reuse_when": info["guardrails"][:1],
+            "distinctiveness_attributes": {"layout": info["layout_archetype"], "palette_family": info["palette_family"], "typography": info["typography"], "image_treatment": info["image_treatment"], "shape_motion": info["shape_motion"]},
+            "theme_validation": validate_theme({"id": info["theme_id"], **theme})["ok"],
+            "status": "proposed_direction",
+        })
+    # pairwise diversity check: chosen directions must differ in layout + palette family
+    pairwise: list[dict[str, Any]] = []
+    for i in range(len(directions)):
+        for j in range(i + 1, len(directions)):
+            a, b = directions[i], directions[j]
+            pairwise.append({"a": a["id"], "b": b["id"], "different_layout": a["layout_archetype"] != b["layout_archetype"], "different_palette": a["palette_family"] != b["palette_family"]})
+    diverse = all(p["different_layout"] and p["different_palette"] for p in pairwise)
+    return {
+        "ok": True, "domain": "CEI", "project_category": category, "request": request, "directions": directions,
+        "selected_direction": {"id": directions[0]["id"], "title": directions[0]["title"], "fit_score": directions[0]["fit_score"], "why": directions[0]["fit_reason"]},
+        "pairwise_diversity": pairwise, "directions_are_distinct": diverse,
+        "generic_ai_patterns_to_avoid": GENERIC_AI_PATTERNS,
+        "selection_rule": "Directions are ranked by product-category fit + request keywords; the top direction is a recommendation for the owner to confirm, not an automatic redesign.",
+        "visual_verification": "not_performed",
+        "limitations": ["Directions are art-direction blueprints; actual browser rendering, brand fit and real visual distinctiveness require screenshots and owner review.", "Diversity is not forced: if a simple conventional design best serves the product, that is a valid choice."],
+    }
+
+
+def _rgb_to_hsl_family(hex_color: str) -> str:
+    rgb = _hex_to_rgb(hex_color)
+    if not rgb:
+        return "unknown"
+    r, g, b = [c / 255.0 for c in rgb]
+    mx, mn = max(r, g, b), min(r, g, b)
+    lightness = (mx + mn) / 2
+    if mx - mn < 0.08 or lightness < 0.14 or lightness > 0.92:
+        return "neutral"
+    d = mx - mn
+    if mx == r:
+        hue = ((g - b) / d) % 6
+    elif mx == g:
+        hue = (b - r) / d + 2
+    else:
+        hue = (r - g) / d + 4
+    hue *= 60
+    if 230 <= hue <= 300:
+        return "purple_indigo"
+    if 190 <= hue < 230:
+        return "blue"
+    if 150 <= hue < 190:
+        return "teal_green"
+    if 70 <= hue < 150:
+        return "green_olive"
+    if 35 <= hue < 70:
+        return "gold_amber"
+    if hue < 35 or hue >= 340:
+        return "warm_red_terracotta"
+    return "pink_rose"
+
+
+def design_diversity_audit(project: str | Path, request: str = "", *, history: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    project = Path(project).expanduser().resolve()
+    scanned = scan_project(project)
+    files = [str(f).replace("\\", "/") for f in scanned["files"]]
+    css_files = [f for f in files if Path(f).suffix.lower() in {".css", ".scss", ".sass", ".less"}]
+    ui_files = [f for f in files if Path(f).suffix.lower() in {".tsx", ".jsx", ".vue", ".svelte", ".html"}]
+    css_text = "\n".join(read(project / f, 200_000) for f in css_files[:30])
+    ui_text = "\n".join(read(project / f, 120_000) for f in ui_files[:40])
+    hexes = sorted({h.lower() for h in re.findall(r"#[0-9a-fA-F]{3,8}\b", css_text + "\n" + ui_text)})
+    color_families = sorted({_rgb_to_hsl_family(h) for h in hexes if len(h) in {4, 7}})
+    families = [f for f in color_families if f != "unknown"]
+    # layout signals from CSS + utility classes
+    layout_signals = {
+        "uses_grid": bool(re.search(r"display\s*:\s*grid|grid-template|grid-cols-", css_text + ui_text, re.I)),
+        "uses_flex": bool(re.search(r"display\s*:\s*flex|flex-col|flex-row|flex\b", css_text + ui_text, re.I)),
+        "centered_hero": bool(re.search(r"text-align\s*:\s*center|items-center|justify-center|text-center", css_text + ui_text, re.I)) and len(ui_files) > 0,
+        "rounded_cards": len(re.findall(r"rounded-(?:xl|2xl|3xl|lg)|border-radius", css_text + ui_text, re.I)),
+        "gradients": len(re.findall(r"gradient\s*\(|bg-gradient", css_text + ui_text, re.I)),
+        "three_col_grids": len(re.findall(r"grid-cols-3|md:grid-cols-3|lg:grid-cols-3", ui_text)),
+        "serif_display": bool(re.search(r"(?<!sans-)serif\b|playfair|noto naskh|lalezar|georgia|garamond|times new roman", css_text + ui_text, re.I)),
+        "asymmetric_layout": bool(re.search(r"grid-cols-\[|col-span-(?:7|8|9)\b|asymmetric|split-hero|editorial|grid-template-columns\s*:\s*\d+(?:\.\d+)?fr\s+\d+(?:\.\d+)?fr", css_text + ui_text, re.I)),
+    }
+    tells: list[str] = []
+    if "purple_indigo" in families and layout_signals["gradients"] >= 2:
+        tells.append("purple/indigo palette combined with multiple gradients — the most common generic AI landing pattern")
+    if layout_signals["rounded_cards"] >= 8 and layout_signals["three_col_grids"] >= 2:
+        tells.append("many uniformly rounded cards inside repeated three-column grids")
+    if layout_signals["centered_hero"] and not layout_signals["asymmetric_layout"]:
+        tells.append("centered hero with no asymmetric/editorial layout variation")
+    if layout_signals["gradients"] >= 8:
+        tells.append("frequent gradient usage across the UI")
+    primary_family = "neutral"
+    for fam in ("purple_indigo", "blue", "teal_green", "warm_red_terracotta", "gold_amber", "green_olive", "pink_rose"):
+        if fam in families:
+            primary_family = fam
+            break
+    fingerprint = {
+        "schema": "cei-design-fingerprint/v1", "project": project.name, "dominant_palette_family": primary_family, "palette_families": families,
+        "layout_style": ("editorial_asymmetric" if layout_signals["asymmetric_layout"] else ("centered_hero" if layout_signals["centered_hero"] else "structured_grid" if layout_signals["uses_grid"] else "stacked")),
+        "typography_style": "serif_display" if layout_signals["serif_display"] else "sans_only", "gradient_heavy": layout_signals["gradients"] >= 6,
+        "card_density": "heavy_rounded_cards" if layout_signals["rounded_cards"] >= 8 else "restrained", "signals": layout_signals,
+    }
+    overlaps: list[dict[str, Any]] = []
+    for item in history or []:
+        prev = item.get("design_fingerprint") if isinstance(item.get("design_fingerprint"), dict) else item
+        if not isinstance(prev, dict):
+            continue
+        same_palette = prev.get("dominant_palette_family") == fingerprint["dominant_palette_family"]
+        same_layout = prev.get("layout_style") == fingerprint["layout_style"]
+        same_type = prev.get("typography_style") == fingerprint["typography_style"]
+        sim = round((int(same_palette) + int(same_layout) + int(same_type)) / 3.0, 2)
+        overlaps.append({"project": (item.get("project") if isinstance(item, dict) else None) or prev.get("project", "?"), "similarity": sim, "same_palette": same_palette, "same_layout": same_layout, "same_typography": same_type})
+    top_overlap = max((o["similarity"] for o in overlaps), default=0.0)
+    overlap_risk = "high" if top_overlap >= 0.99 else ("medium" if top_overlap >= 0.66 else "low")
+    static_score = 1.0
+    static_score -= min(0.4, 0.15 * len(tells))
+    if fingerprint["gradient_heavy"]:
+        static_score -= 0.1
+    if top_overlap := top_overlap:
+        static_score -= 0.3 * top_overlap
+    distinctiveness = round(max(0.0, min(1.0, static_score)), 2)
+    recommendations: list[str] = []
+    if tells:
+        recommendations.append("Break the generic pattern: choose one explicit design direction from `cei directions` (e.g. editorial asymmetric hero, warm craft menu, or data-dense precision) instead of defaulting to purple gradients + uniform rounded cards.")
+    if overlap_risk in {"medium", "high"}:
+        recommendations.append("This design fingerprint closely matches a previously delivered project; pick a different direction/layout archetype or document why a shared brand system is intentional.")
+    if not layout_signals["asymmetric_layout"] and not layout_signals["serif_display"]:
+        recommendations.append("Add at least one distinctive compositional choice (asymmetric split, editorial typography scale, or strong image treatment) that fits the brand.")
+    recommendations.append("Verify real distinctiveness in a browser on desktop & mobile with screenshots; static fingerprints are only a warning signal, not a visual verdict.")
+    return {
+        "ok": True, "domain": "CEI", "project": str(project), "design_fingerprint": fingerprint,
+        "generic_ai_tells": tells, "distinctiveness": {"static_score": distinctiveness, "scale": "0..1 heuristic", "note": "Static heuristic only based on stylesheet/utility signals and optional history overlap; NOT a visual quality judgment."},
+        "overlap_risk_vs_history": overlap_risk, "overlaps": sorted(overlaps, key=lambda o: -o["similarity"])[:10],
+        "recommendations": recommendations, "history_compared": len(history or []),
+        "visual_verification": "not_performed", "limitations": ["Cannot judge actual beauty, brand fit or real browser output; requires screenshots + PXI + owner review."],
     }
 
 
@@ -635,6 +894,9 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
         return {**asset_plan(profile, chosen), "mode": mode}
     if mode == "trends":
         return {**evaluate_trends(trends or [], profile), "mode": mode}
+    if mode == "directions":
+        dirs = design_directions(project, request)
+        return {**dirs, "mode": mode, "design_diversity": design_diversity_audit(project, request)}
     # full run
     opportunities = discover_opportunities(project, request, profile)
     themes = []
@@ -646,6 +908,8 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
     aesthetic = aesthetic_audit(project, request)
     assets = asset_plan(profile, profile.get("recommended_theme_direction", "brand_default"))
     trend_eval = evaluate_trends(trends or [], profile)
+    directions = design_directions(project, request)
+    diversity = design_diversity_audit(project, request)
     out_dir.mkdir(parents=True, exist_ok=True)
     write_json(out_dir / "CREATIVE_BRIEF.json", {"profile": profile, "opportunities": opportunities})
     write_json(out_dir / "THEME_PACK.json", {"themes": themes, "validation_policy": "typed tokens only; contrast >=4.5:1; reduced-motion required when motion/decorative effect present; no arbitrary CSS/JS"})
@@ -654,13 +918,21 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
     write_json(out_dir / "AESTHETIC_QUALITY_REPORT.json", aesthetic)
     write_json(out_dir / "ASSET_PLAN.json", assets)
     write_json(out_dir / "TREND_EVALUATION.json", trend_eval)
+    write_json(out_dir / "DESIGN_DIRECTIONS.json", {"directions": directions, "diversity": diversity, "history": []})
+    dir_md = ["# Design Directions & Diversity Report (CEI)", "", f"- Project: `{project}` · category: **{profile['product_category']}**", f"- Selected recommendation (owner must confirm): **{directions['selected_direction']['title']}** (`{directions['selected_direction']['id']}`) — {directions['selected_direction']['why']}", "", "## Distinct directions to explore (not one generic template)", ""]
+    for d in directions["directions"]:
+        dir_md += [f"### {d['rank']}. {d['title']} ({d['title_en']}) — fit {d['fit_score']}", f"- Layout: {d['layout_archetype']}", f"- Palette family: {d['palette_family']} · theme `{d['theme_id']}`", f"- Typography: {d['typography']}", f"- Imagery: {d['image_treatment']}", f"- Shape/motion: {d['shape_motion']}", f"- Signature components: {', '.join(d['signature_components'])}", f"- Guardrails: {'; '.join(d['anti_generic_guardrails'])}", ""]
+    dir_md += ["## Generic AI patterns to avoid", ""] + [f"- {x}" for x in directions["generic_ai_patterns_to_avoid"]]
+    dir_md += ["", "## Current design fingerprint (static)", "", f"- Palette families: {', '.join(diversity['design_fingerprint']['palette_families']) or 'unknown'} · layout: {diversity['design_fingerprint']['layout_style']} · typography: {diversity['design_fingerprint']['typography_style']}", f"- Static distinctiveness heuristic: {diversity['distinctiveness']['static_score']} · overlap risk vs history: {diversity['overlap_risk_vs_history']}", f"- Generic tells detected: {len(diversity['generic_ai_tells'])}", ""] + ([f"- {x}" for x in diversity["generic_ai_tells"]] or ["- None detected statically."])
+    dir_md += ["", "## Recommendations", ""] + [f"- {x}" for x in diversity["recommendations"]] + ["", "**Visual verification: not_performed.** " + diversity["limitations"][0], ""]
+    (out_dir / "DESIGN_DIRECTIONS.md").write_text("\n".join(dir_md), encoding="utf-8")
     brief = ["# Creative Brief & Experience Plan (CEI)", "", f"- Project: `{project}`", f"- Category: **{profile['product_category']}** ({profile['domain_label']}) · language: {profile['primary_language']} ({profile['direction']}) · timezone: {profile['timezone']}", f"- Audience: {profile['audience']}", f"- Recommended theme direction: `{profile['recommended_theme_direction']}`", "", "> Make every product not only functional and usable, but also beautiful, expressive, engaging, distinctive and delightful — in context. Creativity must never compromise usability, accessibility, performance, security or brand identity.", "", "## Creative opportunities (context-aware, ranked)", ""]
     for o in opportunities["opportunities"]:
         brief += [f"### {o['id']} · {o['title']} — **{o['value_class']}** (score {o['score']})", f"- Why: {o['rationale']}", f"- Component: `{o['reusable_component']}` · assets: {', '.join(o['assets_required']) or 'none'}", f"- CSAE controls: {', '.join(o['panel_controls_for_csae']) or 'none'}", f"- Accessibility: {o['accessibility']}", f"- Performance: {o['performance']}" + (f"\n- Safety: {o['safety_notes']}" if o["safety_notes"] else ""), ""]
     brief += ["## Safe theme engineering", "", "| Theme | Category | Season | Validation | Notes |", "|---|---|---|---|---|"]
     for t in themes:
         brief.append(f"| {t['title']} (`{t['id']}`) | {t['category']} | {t['season'] or '—'} | {'PASS' if t['validation']['ok'] else 'FAIL: ' + '; '.join(t['validation']['issues'][:2])} | {t['mood']} |")
-    brief += ["", "Theme mechanism: **typed design tokens only** (colors validated for ≥4.5:1 contrast, font allowlist, radius/spacing/motion tokens, no arbitrary CSS/JS/templates). CSS variables are generated per `data-cei-theme` and include a `prefers-reduced-motion` guard.", "", "## Seasonal & event experiences", "", "| Event | Kind | Window | Timezone | Priority | Theme | Owner approval | Date mode |", "|---|---|---|---|---|---|---|---|"]
+    brief += ["", "## Design directions & diversity (avoid generic AI templates)", "", f"- Recommended direction (owner confirms): **{directions['selected_direction']['title']}** — {directions['selected_direction']['why']}", "- Directions explored: " + " · ".join(f"{d['rank']}. {d['title']} ({d['layout_archetype'].split('+')[0].strip()})" for d in directions["directions"]), "- Generic AI patterns avoided: " + "; ".join(directions["generic_ai_patterns_to_avoid"][:3]), f"- Current static design fingerprint: layout={diversity['design_fingerprint']['layout_style']}, palette={diversity['design_fingerprint']['dominant_palette_family']}, typography={diversity['design_fingerprint']['typography_style']} · distinctiveness heuristic={diversity['distinctiveness']['static_score']} (visual verification not performed)", "", "Theme mechanism: **typed design tokens only** (colors validated for ≥4.5:1 contrast, font allowlist, radius/spacing/motion tokens, no arbitrary CSS/JS/templates). CSS variables are generated per `data-cei-theme` and include a `prefers-reduced-motion` guard.", "", "## Seasonal & event experiences", "", "| Event | Kind | Window | Timezone | Priority | Theme | Owner approval | Date mode |", "|---|---|---|---|---|---|---|---|"]
     for e in events_default:
         brief.append(f"| {e['name']} (`{e['id']}`) | {e['kind']} | {e['start']} → {e['end']} | {e['timezone']} | {e['priority']} | {e['theme_id']} | {'required' if e['requires_owner_approval'] else 'no'} | {e['date_mode']} |")
     brief += ["", f"Current resolution at `{schedule['now']}`: **{schedule['active_event']['id'] if schedule['active_event'] else 'no active event'}** → theme `{schedule['resolved_theme_id']}`" + (f" (fallback: {schedule['using_fallback']})" if schedule["using_fallback"] else ""), f"Conflict rule: {schedule['resolution_rule']}", f"Expired/disabled/invalid are ignored; {schedule['consistency_guarantee']}", "", "## Aesthetic quality (static baseline)", "", f"- Status: **{aesthetic['status']}** · findings: {aesthetic['counts']['total']} (high {aesthetic['counts']['high']}, medium {aesthetic['counts']['medium']}, low {aesthetic['counts']['low']}) · visual verification: **not_performed**"]
@@ -670,7 +942,7 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
     (out_dir / "CREATIVE_BRIEF.md").write_text("\n".join(brief) + "\n", encoding="utf-8")
     (out_dir / "AESTHETIC_QUALITY_REPORT.md").write_text("# Aesthetic Quality Report (static baseline)\n\n" + "\n".join(f"- **{k}**: {v['status']} — {v['note']}" for k, v in aesthetic["dimensions"].items()) + "\n\n## Findings\n\n" + ("\n".join(f"- {f['id']} [{f['severity']}] {f['dimension']}: {f['evidence']} → {f['recommendation']}" for f in aesthetic["findings"]) or "- None detected statically.") + "\n\n**Visual verification: not_performed.** " + " ".join(aesthetic["limitations"]) + "\n", encoding="utf-8")
     (out_dir / "ASSET_PLAN.md").write_text("# Creative Asset Plan\n\n" + "\n".join(f"- **{a['role']}** ({a['type']}): formats {', '.join(a.get('formats', []))}; budget {a.get('size_budget_kb', '—')} KB; lazy={a.get('lazy_load')}; alt required={a.get('alt_text_required', False)}; {a.get('notes', '')}" for a in assets["assets"]) + "\n\n## Licensing\n\n" + assets["licensing_policy"]["rule"] + "\n", encoding="utf-8")
-    artifacts = {"directory": str(out_dir), "brief_md": str(out_dir / "CREATIVE_BRIEF.md"), "brief_json": str(out_dir / "CREATIVE_BRIEF.json"), "theme_pack": str(out_dir / "THEME_PACK.json"), "event_calendar": str(out_dir / "EVENT_CALENDAR.json"), "studio_plan": str(out_dir / "CREATIVE_STUDIO_PLAN.json"), "aesthetic_md": str(out_dir / "AESTHETIC_QUALITY_REPORT.md"), "aesthetic_json": str(out_dir / "AESTHETIC_QUALITY_REPORT.json"), "asset_plan": str(out_dir / "ASSET_PLAN.json"), "trend_eval": str(out_dir / "TREND_EVALUATION.json")}
+    artifacts = {"directory": str(out_dir), "brief_md": str(out_dir / "CREATIVE_BRIEF.md"), "brief_json": str(out_dir / "CREATIVE_BRIEF.json"), "theme_pack": str(out_dir / "THEME_PACK.json"), "event_calendar": str(out_dir / "EVENT_CALENDAR.json"), "studio_plan": str(out_dir / "CREATIVE_STUDIO_PLAN.json"), "aesthetic_md": str(out_dir / "AESTHETIC_QUALITY_REPORT.md"), "aesthetic_json": str(out_dir / "AESTHETIC_QUALITY_REPORT.json"), "asset_plan": str(out_dir / "ASSET_PLAN.json"), "trend_eval": str(out_dir / "TREND_EVALUATION.json"), "design_directions_md": str(out_dir / "DESIGN_DIRECTIONS.md"), "design_directions_json": str(out_dir / "DESIGN_DIRECTIONS.json")}
     return {
         "ok": True, "domain": "CEI", "mode": "run", "project": str(project), "generated_at": now(), "profile": profile,
         "opportunity_counts": {vc: sum(1 for o in opportunities["opportunities"] if o["value_class"] == vc) for vc in VALUE_CLASSES},
@@ -681,9 +953,12 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
         "schedule_now": {"active_event": schedule["active_event"], "resolved_theme_id": schedule["resolved_theme_id"], "using_fallback": schedule["using_fallback"], "conflicts": schedule["conflicts"]},
         "aesthetic": {"status": aesthetic["status"], "counts": aesthetic["counts"], "visual_verification": aesthetic["visual_verification"]},
         "studio_menu": [m["id"] for m in studio["menu"]], "asset_roles": [a["role"] for a in assets["assets"]],
-        "trend_count": trend_eval["trend_count"], "artifacts": artifacts, "source_modified": False,
+        "trend_count": trend_eval["trend_count"], "artifacts": artifacts,
+        "selected_design_direction": directions["selected_direction"], "design_direction_ids": [d["id"] for d in directions["directions"]],
+        "design_diversity": {"design_fingerprint": diversity["design_fingerprint"], "distinctiveness": diversity["distinctiveness"], "generic_ai_tells": diversity["generic_ai_tells"], "overlap_risk_vs_history": diversity["overlap_risk_vs_history"]},
+        "source_modified": False,
         "limitations": ["CEI outputs are plans/blueprints and static heuristics; theme/event activation and visual verification require implementation + real browser evidence.", "Trend evaluation only evaluates caller-supplied or curated hypothesis items; no live trend popularity research is performed."],
     }
 
 
-__all__ = ["CEI_MODES", "THEME_PRESETS", "VALUE_CLASSES", "aesthetic_audit", "asset_plan", "contrast_ratio", "creative_studio_plan", "default_events", "discover_opportunities", "evaluate_trends", "planner_advice", "profile_product", "resolve_active_event", "run_cei", "theme_css", "validate_event", "validate_theme"]
+__all__ = ["CEI_MODES", "DESIGN_DIRECTION_LIBRARY", "GENERIC_AI_PATTERNS", "THEME_PRESETS", "VALUE_CLASSES", "aesthetic_audit", "asset_plan", "contrast_ratio", "creative_studio_plan", "default_events", "design_directions", "design_diversity_audit", "discover_opportunities", "evaluate_trends", "planner_advice", "profile_product", "resolve_active_event", "run_cei", "theme_css", "validate_event", "validate_theme"]
