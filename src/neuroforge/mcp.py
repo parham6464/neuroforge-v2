@@ -7,7 +7,24 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, aeaf, dsi, ere, pesm, pxi
+from . import (
+    __version__,
+    aeaf,
+    archhealth,
+    dsi,
+    economics,
+    ere,
+    gitops,
+    graph,
+    knowledge,
+    observability,
+    peig,
+    pesm,
+    pxi,
+    repro,
+    trust,
+    twin,
+)
 from .analyzer import analyze_project
 from .impact import analyze_impact
 from .memory import add_memory, search_memory
@@ -94,6 +111,46 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "research_latest": {
         "description": "Read local research radar notes saved under the project's .neuroforge/research folder; does not perform implicit network calls.",
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "query": {"type": "string"}}},
+    },
+    "peig": {
+        "description": "Product Experience & Identity Governance: audit user-facing content, admin surface exposure, info/debug leaks, AI fingerprints, metadata, product-native behavior and git/attribution identity. Static, read-only planning; never auto-changes identity or legal attribution.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(peig.PEIG_MODES)}, "request": {"type": "string"}, "output_dir": {"type": "string"}}},
+    },
+    "graph": {
+        "description": "Causal code graph (graphify-inspired, deterministic, local): confidence-tagged file/API edges, hot files, blast cone for a diff/changed files, and standalone interactive index.html. Auto-updates when stale.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["build", "status", "blast"]}, "diff": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}, "html": {"type": "boolean"}, "output": {"type": "string"}, "max_nodes": {"type": "integer"}}},
+    },
+    "git": {
+        "description": "Local-only Git helpers: status, identity (never changes git config), log, checkpoint (local commit with existing identity), restore (destructive; requires explicit confirm and keeps a safety stash).",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["status", "identity", "log", "checkpoint", "restore"]}, "message": {"type": "string"}, "ref": {"type": "string"}, "confirm": {"type": "boolean"}, "keep_backup": {"type": "boolean"}, "allow_empty": {"type": "boolean"}, "limit": {"type": "integer"}}},
+    },
+    "observe": {
+        "description": "Engineering Observability & Evaluation: append-only evidence ledger, verification evaluation (VERIFIED/PARTIALLY_VERIFIED/UNVERIFIED/FAILED), failure-pattern detection, false-completion checks and timeline reconstruction.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["evaluate", "patterns", "replay", "report", "decision", "attempt", "claim", "record"]}, "run_id": {"type": "string"}, "decision": {"type": "string"}, "assumptions": {"type": "array", "items": {"type": "string"}}, "evidence": {"type": "array", "items": {"type": "string"}}, "task": {"type": "string"}, "approach": {"type": "string"}, "outcome": {"type": "string"}, "family": {"type": "string"}, "claim": {"type": "string"}, "verified": {"type": "boolean"}, "kind": {"type": "string"}, "data": {"type": "object"}}},
+    },
+    "trust": {
+        "description": "Secure Execution & Trust Boundary: risk classification (LOW/MEDIUM/HIGH/CRITICAL), actor/tool permission decisions with approvals, path/command policies, untrusted-content injection scan, manifest and audit log.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["classify", "evaluate", "manifest", "scan-content", "audit-log", "approve", "posture"]}, "actor": {"type": "string"}, "tool": {"type": "string"}, "operation": {"type": "string"}, "path": {"type": "string"}, "command": {"type": "string"}, "network": {"type": "string"}, "external": {"type": "boolean"}, "environment": {"type": "string"}, "approval_id": {"type": "string"}, "content": {"type": "string"}, "limit": {"type": "integer"}, "request_id": {"type": "string"}, "approved_by": {"type": "string"}, "note": {"type": "string"}, "acknowledge_critical": {"type": "boolean"}}},
+    },
+    "twin": {
+        "description": "Project Digital Twin: persisted incremental representation of files, symbols, routes, models, tests and cross-layer links with EXTRACTED/INFERRED confidence, staleness, query and layered impact analysis.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["build", "update", "status", "query", "impact", "report"]}, "query": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}, "depth": {"type": "integer"}, "force": {"type": "boolean"}, "refresh": {"type": "boolean"}}},
+    },
+    "knowledge": {
+        "description": "Knowledge Integrity & Research Intelligence: provenance-aware claim ledger with source type/date/version/confidence/limitations; detects stale, version-mismatched, deprecated, unverified and contradictory claims; evidence-only synthesis.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["add-source", "add", "list", "check", "synthesize", "report"]}, "claim": {"type": "string"}, "topic": {"type": "string"}, "key": {"type": "string"}, "source_url": {"type": "string"}, "source_type": {"type": "string"}, "software_version": {"type": "string"}, "ecosystem": {"type": "string"}, "published_at": {"type": "string"}, "retrieved_at": {"type": "string"}, "confidence": {"type": "number"}, "limitations": {"type": "string"}, "evidence": {"type": "string"}, "alternatives": {"type": "array", "items": {"type": "string"}}, "url": {"type": "string"}, "title": {"type": "string"}, "publisher": {"type": "string"}, "status": {"type": "string"}, "as_of": {"type": "string"}}},
+    },
+    "repro": {
+        "description": "Engineering Reproducibility: secret-free environment manifest (runtime, lockfiles, package managers, Docker/CI, env key names), declaration drift detection between environments, symptom diagnosis and reproduction report.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["manifest", "drift", "diagnose", "report"]}, "other": {"type": "object"}, "symptom": {"type": "string"}, "output_dir": {"type": "string"}}},
+    },
+    "arch": {
+        "description": "Technical Debt & Architecture Health: circular dependencies, coupling, god objects, complexity, duplicate logic, dead-code candidates, missing tests, dependency risks and workaround comments with transparent prioritization and durable debt lifecycle.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["scan", "list", "ack", "verify", "remediate-plan"]}, "item_id": {"type": "string"}, "by": {"type": "string"}, "note": {"type": "string"}, "status": {"type": "string"}}},
+    },
+    "econ": {
+        "description": "Engineering Economics: range-based effort and infrastructure/API cost estimates with method, assumptions, evidence, confidence and uncertainty; architecture trade-off comparison with optional owner-supplied priorities (never auto-selects cheapest).",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["estimate", "compare", "templates", "report"]}, "request": {"type": "string"}, "inputs": {"type": "object"}, "prices": {"type": "object"}, "alternatives": {"type": "array", "items": {"type": "object"}}, "priorities": {"type": "object"}}},
     },
 }
 
@@ -246,6 +303,115 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
             backup_verified=bool(args.get("backup_verified")),
             output_dir=args.get("output_dir"),
         )
+    if name == "peig":
+        action = str(args.get("action") or "run")
+        return peig.run_peig(project, str(args.get("request") or ""), mode=action if action in peig.PEIG_MODES else "run", output_dir=args.get("output_dir"))
+    if name == "graph":
+        action = str(args.get("action") or "build")
+        if action == "status":
+            return {**graph.status(project), "ok": True, "domain": "Graph"}
+        return graph.run_graph(project, html=bool(args.get("html", True)), output=args.get("output"), max_nodes=int(args.get("max_nodes") or 300), diff_text=str(args.get("diff") or ""), changed_files=list(args.get("files") or []) or None, build=action != "blast")
+    if name == "git":
+        action = str(args.get("action") or "status")
+        if action == "identity":
+            return gitops.identity(project)
+        if action == "log":
+            return gitops.log(project, int(args.get("limit") or 15))
+        if action == "checkpoint":
+            return gitops.create_checkpoint(project, str(args.get("message") or ""), allow_empty=bool(args.get("allow_empty")))
+        if action == "restore":
+            return gitops.restore(project, str(args.get("ref") or ""), confirm=bool(args.get("confirm")), keep_backup=bool(args.get("keep_backup", True)))
+        return gitops.status(project)
+    if name == "observe":
+        action = str(args.get("action") or "report")
+        if action == "evaluate":
+            return observability.evaluate(project, args.get("run_id") or None)
+        if action == "patterns":
+            return observability.detect_patterns(project)
+        if action == "replay":
+            return observability.replay(project, args.get("run_id") or None)
+        if action == "decision":
+            return observability.record_decision(project, str(args.get("decision") or ""), assumptions=list(args.get("assumptions") or []), evidence=list(args.get("evidence") or []), task=str(args.get("task") or ""))
+        if action == "attempt":
+            return observability.record_attempt(project, str(args.get("task") or ""), str(args.get("approach") or ""), str(args.get("outcome") or "failed"), family=str(args.get("family") or ""), evidence="; ".join(args.get("evidence") or []))
+        if action == "claim":
+            return observability.record_claim(project, str(args.get("task") or ""), str(args.get("claim") or ""), evidence_refs=list(args.get("evidence") or []), verified=bool(args.get("verified")))
+        if action == "record":
+            data = args.get("data") if isinstance(args.get("data"), dict) else {}
+            return observability.record_event(project, str(args.get("kind") or "note"), **data)
+        return observability.report(project)
+    if name == "trust":
+        action = str(args.get("action") or "manifest")
+        if action == "manifest":
+            return trust.manifest()
+        if action == "classify":
+            return trust.classify_operation(project, {"tool": args.get("tool"), "action": args.get("operation") or args.get("action_text") or "", "path": args.get("path"), "command": args.get("command"), "network": args.get("network"), "external": bool(args.get("external")), "environment": args.get("environment")})
+        if action == "evaluate":
+            return trust.evaluate(project, actor=str(args.get("actor") or "ai_agent"), tool=str(args.get("tool") or ""), action=str(args.get("operation") or ""), path=str(args.get("path") or ""), command=str(args.get("command") or ""), network=str(args.get("network") or ""), external=bool(args.get("external")), environment=str(args.get("environment") or ""), approval_id=str(args.get("approval_id") or ""))
+        if action == "scan-content":
+            return trust.scan_untrusted_content(str(args.get("content") or ""), source="mcp")
+        if action == "approve":
+            return trust.approve(project, str(args.get("request_id") or ""), approved_by=str(args.get("approved_by") or ""), note=str(args.get("note") or ""), acknowledge_critical=bool(args.get("acknowledge_critical")))
+        if action == "audit-log":
+            return trust.audit_log(project, int(args.get("limit") or 50))
+        return trust.security_posture(project)
+    if name == "twin":
+        action = str(args.get("action") or "status")
+        if action in {"build", "update", "report"}:
+            payload = twin.build_twin(project, force=bool(args.get("force")))
+            if action == "report":
+                payload["status"] = twin.status_twin(project)
+            return payload
+        if action == "query":
+            return twin.query_twin(project, str(args.get("query") or ""))
+        if action == "impact":
+            return twin.impact_in_twin(project, list(args.get("files") or []), depth=int(args.get("depth") or 3), refresh=bool(args.get("refresh")))
+        return twin.status_twin(project)
+    if name == "knowledge":
+        action = str(args.get("action") or "list")
+        if action == "add-source":
+            return knowledge.add_source(project, url=str(args.get("url") or ""), source_type=str(args.get("source_type") or "unknown"), title=str(args.get("title") or ""), publisher=str(args.get("publisher") or ""), software_version=str(args.get("software_version") or ""), published_at=str(args.get("published_at") or ""), retrieved_at=str(args.get("retrieved_at") or ""))
+        if action == "add":
+            return knowledge.add_claim(project, str(args.get("claim") or ""), topic=str(args.get("topic") or ""), key=str(args.get("key") or ""), source_url=str(args.get("source_url") or ""), source_type=str(args.get("source_type") or ""), software_version=str(args.get("software_version") or ""), ecosystem=str(args.get("ecosystem") or ""), published_at=str(args.get("published_at") or ""), retrieved_at=str(args.get("retrieved_at") or ""), confidence=args.get("confidence"), limitations=str(args.get("limitations") or ""), evidence=str(args.get("evidence") or ""), alternatives=list(args.get("alternatives") or []))
+        if action == "check":
+            return knowledge.revalidate(project, as_of=str(args.get("as_of") or ""))
+        if action == "synthesize":
+            return knowledge.synthesize(project, str(args.get("topic") or ""))
+        if action == "report":
+            return knowledge.report(project)
+        return knowledge.list_claims(project, topic=str(args.get("topic") or ""), status=str(args.get("status") or ""))
+    if name == "repro":
+        action = str(args.get("action") or "report")
+        if action == "manifest":
+            return repro.write_manifest(project, output_dir=args.get("output_dir"))
+        if action == "drift":
+            return repro.detect_drift(project, args.get("other"))
+        if action == "diagnose":
+            return repro.diagnose(project, str(args.get("symptom") or ""), args.get("other"))
+        return repro.report(project, other_manifest=args.get("other"))
+    if name == "arch":
+        action = str(args.get("action") or "scan")
+        if action == "list":
+            return archhealth.list_debt(project, status=str(args.get("status") or ""))
+        if action == "ack":
+            return archhealth.acknowledge_debt(project, str(args.get("item_id") or ""), by=str(args.get("by") or ""), note=str(args.get("note") or ""))
+        if action == "verify":
+            ids = [args["item_id"]] if isinstance(args.get("item_id"), str) and args.get("item_id") else None
+            return archhealth.verify_remediation(project, ids)
+        if action == "remediate-plan":
+            return archhealth.remediate_plan(project)
+        return archhealth.scan_architecture(project, persist=True)
+    if name == "econ":
+        action = str(args.get("action") or "estimate")
+        inputs = args.get("inputs") if isinstance(args.get("inputs"), dict) else None
+        prices = args.get("prices") if isinstance(args.get("prices"), dict) else None
+        if action == "templates":
+            return economics.templates()
+        if action == "compare":
+            return economics.compare(project, list(args.get("alternatives") or []), priorities=args.get("priorities") if isinstance(args.get("priorities"), dict) else None, prices=prices)
+        if action == "report":
+            return economics.report(project, request=str(args.get("request") or ""), inputs=inputs, prices=prices, alternatives=list(args.get("alternatives") or []) or None, priorities=args.get("priorities") if isinstance(args.get("priorities"), dict) else None)
+        return economics.estimate(project, request=str(args.get("request") or ""), inputs=inputs, prices=prices)
     if name == "inspect":
         return build_plan(project, str(args.get("request") or "Inspect this project."), "report", command="inspect")
     if name == "repair":

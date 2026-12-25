@@ -184,5 +184,15 @@ def capabilities_payload() -> dict[str, Any]:
         {"command": "aeaf", "mcp_tool": "aeaf", "status": "runtime", "home": "15_adaptive_exploration/CONTEXT.md"},
         {"command": "pxi", "mcp_tool": "pxi", "status": "runtime", "home": "16_product_experience_intelligence/CONTEXT.md"},
         {"command": "ere", "mcp_tool": "ere", "status": "runtime", "home": "17_evolution_release_engineering/CONTEXT.md"},
+        {"command": "peig", "mcp_tool": "peig", "status": "runtime", "home": "18_product_experience_identity_governance/CONTEXT.md"},
+        {"command": "graph", "mcp_tool": "graph", "status": "runtime", "home": "02_project_intelligence/CONTEXT.md"},
+        {"command": "git", "mcp_tool": "git", "status": "runtime", "home": "12_capabilities/native-commands.md"},
+        {"command": "observe", "mcp_tool": "observe", "status": "runtime", "home": "06_verification/CONTEXT.md"},
+        {"command": "trust", "mcp_tool": "trust", "status": "runtime", "home": "11_operations/CONTEXT.md"},
+        {"command": "twin", "mcp_tool": "twin", "status": "runtime", "home": "02_project_intelligence/CONTEXT.md"},
+        {"command": "knowledge", "mcp_tool": "knowledge", "status": "runtime", "home": "08_knowledge/CONTEXT.md"},
+        {"command": "repro", "mcp_tool": "repro", "status": "runtime", "home": "11_operations/CONTEXT.md"},
+        {"command": "arch", "mcp_tool": "arch", "status": "runtime", "home": "05_implementation/CONTEXT.md"},
+        {"command": "econ", "mcp_tool": "econ", "status": "runtime", "home": "11_operations/CONTEXT.md"},
     ]
     return {"ok": True, "engine_version": __version__, "command_count": len(rows), "commands": rows, "native_commands": native}

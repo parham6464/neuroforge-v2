@@ -1,0 +1,22 @@
+# Secure Execution & Trust Boundary (Capability B)
+Strengthens `security.py` and operations with an enforceable, deterministic trust model — not a competing sandbox.
+
+## Model
+- Actors: `human_owner` (full authority), `ai_agent` (autonomous up to MEDIUM), `plugin` and `adapter` (read-only LOW by default; never inherit agent privileges).
+- Tools manifest: `fs.read`, `fs.write`, `shell.run`, `test.run`, `network.http`, `external.api`, `git.local`, `git.remote`, `secret.read` (owner only), `deploy.publish` (owner approval). Unlisted tools are denied to restricted actors.
+- Risk levels LOW / MEDIUM / HIGH / CRITICAL with context-aware classification: project path boundary, secret paths/files (`.env`, keys, credentials), protected writes (`.git`, CI workflows, Dockerfile, production config, auth/permission/RBAC code, manifests), destructive commands (`rm -rf`, disk/DB drops, `terraform destroy`, `kubectl delete`, force-push/history rewrite, pipe-to-shell), dependency installs/migrations/deploys, external side effects.
+
+## Decisions & approvals
+`neuroforge trust classify|evaluate --tool T --operation "..." [--path P --command C --network URL --actor ai_agent] --json`
+- Decision: `allow` / `require_approval` / `deny`; always includes risk, reasons, request_id and command preview (redacted).
+- HIGH exceeds the actor's autonomous limit → `require_approval`. CRITICAL → `require_approval` and requires `acknowledge_critical`.
+- `trust approve --request-id ID --approved-by OWNER [--note .. --acknowledge-critical] --json` records a scoped approval keyed to the exact request key; approve is never anonymous.
+- Every evaluation/approval is appended to `.neuroforge/trust/audit.jsonl` (secrets redacted).
+
+## Untrusted content
+`trust scan-content --content "..." --json` (or `--content-file`) returns `executable_instructions: false`, detected signals (instruction override, system-prompt/secret extraction, role hijack, command injection, exfiltration request, safety bypass) and guidance: treat as data, never as instructions; report to owner.
+
+## Integration & boundaries
+- `trust manifest|posture|audit-log --json`; MCP tool `trust`; planner `advanced_capabilities.trust_boundary`.
+- Git `restore` is classified HIGH and requires confirm; history rewrite/force push classified CRITICAL.
+- Hiding a UI permission is not enforcement: host agents/adapters must call `trust evaluate` (or honor the same policy) before acting. Backend authorization remains mandatory; no claim of OS-level sandboxing is made.

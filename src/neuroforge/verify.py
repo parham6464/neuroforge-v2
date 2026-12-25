@@ -135,6 +135,7 @@ def run_verify(
     timeout: int = DEFAULT_TIMEOUT,
     skip_security: bool = False,
     pesm_baseline: str | None = None,
+    peig: bool = False,
 ) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
     if not project.is_dir():
@@ -208,6 +209,31 @@ def run_verify(
                 "out_of_scope_files": [],
             })
 
+    peig_audit: dict[str, Any] | None = None
+    if peig:
+        from .peig import audit_product
+
+        try:
+            peig_audit = audit_product(project, "", write=True)
+            peig_gate = peig_audit.get("gate") or {}
+            checks.append({
+                "name": "product_readiness_audit",
+                "required": True,
+                "status": "passed" if peig_gate.get("status") in {"PASS", "WARNING"} else "failed",
+                "reason": str(peig_gate.get("summary") or peig_gate.get("status") or "PEIG audit finished"),
+                "gate_status": peig_gate.get("status"),
+                "findings_count": len(peig_audit.get("findings") or []),
+                "blocking_git_commit": bool(peig_gate.get("blocks_git_commit")),
+                "artifact": (peig_audit.get("artifacts") or {}).get("readiness_report", ""),
+            })
+        except Exception as exc:
+            checks.append({
+                "name": "product_readiness_audit",
+                "required": True,
+                "status": "failed",
+                "reason": f"PEIG audit could not run: {type(exc).__name__}: {exc}",
+            })
+
     if any(check["required"] and check["status"] == "failed" for check in checks):
         status = "FAIL"
         failed_names = [check["name"] for check in checks if check["required"] and check["status"] == "failed"]
@@ -243,6 +269,7 @@ def run_verify(
         "findings": findings,
         "security": {"findings_count": len(findings), "high_or_critical": sum(1 for f in findings if f.get("severity") in {"critical", "high"})},
         "pesm_audit": pesm_audit,
+        "peig": ({"gate": peig_audit.get("gate"), "counts": peig_audit.get("counts"), "readiness": peig_audit.get("readiness"), "artifact": (peig_audit.get("artifacts") or {}).get("readiness_report", "")} if peig_audit else None),
         "exit_code": 0 if status == "PASS" else (1 if status == "FAIL" else 2),
         "evidence_file": str(evidence_file),
         "note": "A required missing/skipped check is INCOMPLETE, never PASS. Browser checks are an HTTP smoke unless a real browser audit was run separately.",
@@ -258,4 +285,10 @@ def run_verify(
             state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         except Exception:
             pass
+    try:
+        from .observability import record_verify
+
+        record_verify(project, payload)
+    except Exception:
+        pass
     return payload

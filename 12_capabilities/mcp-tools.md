@@ -2,12 +2,12 @@
 id: NF-MCP
 type: reference
 title: MCP tools
-description: The 19 tools exposed by neuroforge mcp over JSON-RPC stdio (14 legacy-compatible tools plus native DSI, PESM, AEAF, PXI and ERE).
+description: The 29 tools exposed by neuroforge mcp over JSON-RPC stdio (14 legacy-compatible tools plus native DSI, PESM, AEAF, PXI, ERE, PEIG, graph and git + the seven advanced capabilities).
 tags: [mcp, tools]
 ---
 # MCP stdio tools
 
-`neuroforge mcp --project <path>` speaks newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`). The original 14 tool names and shapes remain compatible; five v2-native tools extend them:
+`neuroforge mcp --project <path>` speaks newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`). The original 14 tool names and shapes remain compatible; v2-native tools extend them (`dsi`, `pesm`, `aeaf`, `pxi`, `ere`, `peig`, `graph`, `git`, `observe`, `trust`, `twin`, `knowledge`, `repro`, `arch`, `econ`):
 
 | Tool | Backing |
 |---|---|
@@ -30,5 +30,15 @@ tags: [mcp, tools]
 | `aeaf` | Adaptive Exploration state, attempts, anti-fixation, reset/revisit/impossibility |
 | `pxi` | Product context, broad opportunity discovery/evaluation, Product Quality Audit, validation plan and scoped execution plan |
 | `ere` | Evolution & Release Engineering: version/API/schema/client/deployment inventory, contract compatibility/adapters, migration Expand/Contract analysis, risk/release/rollback/deprecation planning and feature-flag inventory (no production execution) |
+| `peig` | Product Experience & Identity Governance: policy, 10-dimension product readiness audit, identity/attribution gate, permission-aware remediation plan |
+| `graph` | Causal graph build/status/blast cone + standalone `index.html` (auto-updates stale graphs) |
+| `git` | Local-only status, identity (read-only), log, checkpoint (existing identity), confirmation-gated restore with safety stash |
+| `observe` | Evidence ledger: evaluate/patterns/replay/report + decision/attempt/claim/record events |
+| `trust` | Risk classification, permission decisions with approvals, untrusted-content scan, manifest, posture and audit log |
+| `twin` | Project Digital Twin build/update/status/query/impact |
+| `knowledge` | Claim ledger: add-source/add/list/check/synthesize/report |
+| `repro` | Environment manifest, drift, symptom diagnosis and reproduction report |
+| `arch` | Architecture health / technical debt scan, lifecycle, remediation plan |
+| `econ` | Effort/infrastructure estimates and trade-off comparison |
 
-The server name in `initialize.result.serverInfo` is `neuroforge`. Each new tool delegates to the same deterministic functions as its CLI command; no source edits are made by `dsi`, `aeaf`, `pxi` or `ere`.
+The server name in `initialize.result.serverInfo` is `neuroforge`. Each new tool delegates to the same deterministic functions as its CLI command; no source edits are made by `dsi`, `aeaf`, `pxi`, `ere` or `peig`; `git restore` requires explicit `confirm: true` and `twin`/`arch`/`repro`/`graph` only write their own artifacts under `.neuroforge/`.

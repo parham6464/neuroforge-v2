@@ -1,0 +1,284 @@
+"""Safe, local-only Git version control helpers (status, identity, checkpoint, restore).
+
+NeuroForge never rewrites remote history, force-pushes, or invents a Git identity.
+Checkpoints are ordinary local commits made with the repository's existing identity;
+restores are destructive local operations that require explicit confirmation and keep
+a safety stash of uncommitted work by default.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from .nfutil import now
+
+AGENT_IDENTITY_RE = re.compile(r"(?i)(neuroforge|opencode|claude|anthropic|copilot|openai|chatgpt|\[bot\]|noreply@anthropic)")
+
+
+def _git(project: Path, args: list[str], timeout: int = 25) -> dict[str, Any]:
+    try:
+        proc = subprocess.run(["git", "-C", str(project), *args], capture_output=True, timeout=timeout)
+    except FileNotFoundError:
+        return {"ok": False, "returncode": 127, "stdout": "", "stderr": "git executable not found", "args": args}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "returncode": 124, "stdout": "", "stderr": "git command timed out", "args": args}
+    return {
+        "ok": proc.returncode == 0,
+        "returncode": proc.returncode,
+        "stdout": proc.stdout.decode("utf-8", errors="replace"),
+        "stderr": proc.stderr.decode("utf-8", errors="replace"),
+        "args": args,
+    }
+
+
+def _config(project: Path, key: str, scope: str = "") -> str:
+    args = ["config"]
+    if scope:
+        args.append(f"--{scope}")
+    args.extend(["--get", key])
+    res = _git(project, args)
+    return res["stdout"].strip() if res["ok"] else ""
+
+
+def is_repo(project: str | Path) -> bool:
+    project = Path(project).expanduser().resolve()
+    res = _git(project, ["rev-parse", "--is-inside-work-tree"])
+    return res["ok"] and res["stdout"].strip() == "true"
+
+
+def _operations_in_progress(project: Path) -> list[str]:
+    out: list[str] = []
+    res = _git(project, ["rev-parse", "--git-path", "MERGE_HEAD"])
+    if res["ok"] and res["stdout"].strip():
+        candidate = Path(res["stdout"].strip())
+        if not candidate.is_absolute():
+            candidate = (project / candidate).resolve()
+        if candidate.exists():
+            out.append("merge")
+    for name in ("rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"):
+        res = _git(project, ["rev-parse", "--git-path", name])
+        if res["ok"] and res["stdout"].strip():
+            candidate = Path(res["stdout"].strip())
+            if not candidate.is_absolute():
+                candidate = (project / candidate).resolve()
+            if candidate.exists():
+                out.append({"rebase-merge": "rebase", "rebase-apply": "rebase", "CHERRY_PICK_HEAD": "cherry-pick", "REVERT_HEAD": "revert"}[name])
+    return sorted(set(out))
+
+
+def _porcelain(project: Path) -> list[dict[str, str]]:
+    res = _git(project, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+    if not res["ok"]:
+        return []
+    rows: list[dict[str, str]] = []
+    parts = [p for p in res["stdout"].split("\0") if p]
+    index = 0
+    while index < len(parts):
+        entry = parts[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        code = entry[:2]
+        path = entry[3:]
+        original = ""
+        if code[0] in {"R", "C"} and index < len(parts):
+            original = parts[index]
+            index += 1
+        rows.append({"code": code, "path": path.replace("\\", "/"), "original": original.replace("\\", "/")})
+    return rows
+
+
+def status(project: str | Path) -> dict[str, Any]:
+    project = Path(project).expanduser().resolve()
+    if not project.is_dir():
+        raise FileNotFoundError(f"Project directory not found: {project}")
+    if not is_repo(project):
+        return {"ok": True, "is_repo": False, "project": str(project), "note": "Not a Git repository; no version-control state is available."}
+    branch = _git(project, ["rev-parse", "--abbrev-ref", "HEAD"])["stdout"].strip() or "HEAD"
+    if branch == "HEAD":
+        symbolic = _git(project, ["symbolic-ref", "--short", "HEAD"])["stdout"].strip()
+        if symbolic:
+            branch = symbolic
+    head = _git(project, ["rev-parse", "--short", "HEAD"])["stdout"].strip()
+    subject = _git(project, ["log", "-1", "--format=%s"])["stdout"].strip()
+    remotes = [line.strip() for line in _git(project, ["remote", "-v"])["stdout"].splitlines() if line.strip()]
+    rows = _porcelain(project)
+    staged = [r["path"] for r in rows if r["code"][0] not in {" ", "?"}]
+    unstaged = [r["path"] for r in rows if r["code"][1] not in {" ", "?"}]
+    untracked = [r["path"] for r in rows if r["code"] == "??"]
+    in_progress = _operations_in_progress(project)
+    return {
+        "ok": True,
+        "is_repo": True,
+        "project": str(project),
+        "branch": branch,
+        "head": head,
+        "subject": subject,
+        "dirty": bool(rows),
+        "clean": not rows,
+        "staged": staged,
+        "unstaged": unstaged,
+        "untracked": untracked,
+        "changes": rows[:200],
+        "remotes": remotes,
+        "operations_in_progress": in_progress,
+        "safe_to_checkpoint": not in_progress,
+        "note": "Local status only; nothing is fetched, pushed or reset.",
+    }
+
+
+def identity(project: str | Path) -> dict[str, Any]:
+    project = Path(project).expanduser().resolve()
+    local_name = _config(project, "user.name", "local")
+    local_email = _config(project, "user.email", "local")
+    global_name = _config(project, "user.name", "global")
+    global_email = _config(project, "user.email", "global")
+    effective_name = _config(project, "user.name") or local_name or global_name
+    effective_email = _config(project, "user.email") or local_email or global_email
+    last: dict[str, str] = {}
+    if is_repo(project):
+        res = _git(project, ["log", "-1", "--format=%an%x00%ae%x00%cn%x00%ce%x00%H"])
+        if res["ok"] and res["stdout"].strip():
+            parts = (res["stdout"].rstrip("\n").split("\x00") + ["", "", "", "", ""])[:5]
+            last = {"author_name": parts[0], "author_email": parts[1], "committer_name": parts[2], "committer_email": parts[3], "commit": parts[4][:12]}
+    findings: list[str] = []
+    if not effective_name or not effective_email:
+        findings.append("Git user.name/user.email is not configured; commits would fail or use an inherited identity.")
+    if last:
+        if effective_email and last.get("author_email") and effective_email.lower() != last["author_email"].lower():
+            findings.append(f"Configured email {effective_email} differs from last commit author email {last['author_email']}.")
+        if effective_name and last.get("author_name") and effective_name.lower() != last["author_name"].lower():
+            findings.append(f"Configured name {effective_name} differs from last commit author name {last['author_name']}.")
+        if last.get("author_email") and last.get("committer_email") and last["author_email"].lower() != last["committer_email"].lower():
+            findings.append("Last commit Author and Committer differ; keep that distinction intentional and never rewrite history to hide it.")
+    agent_like = bool(AGENT_IDENTITY_RE.search(f"{effective_name} {effective_email}")) or bool(AGENT_IDENTITY_RE.search(f"{last.get('author_name', '')} {last.get('author_email', '')}"))
+    last_agent_like = bool(AGENT_IDENTITY_RE.search(f"{last.get('author_name', '')} {last.get('author_email', '')} {last.get('committer_name', '')} {last.get('committer_email', '')}"))
+    return {
+        "ok": True,
+        "project": str(project),
+        "configured": bool(effective_name and effective_email),
+        "local": {"name": local_name, "email": local_email},
+        "global": {"name": global_name, "email": global_email},
+        "effective": {"name": effective_name, "email": effective_email},
+        "last_commit": last,
+        "agent_like_identity": agent_like,
+        "last_commit_agent_like": last_agent_like,
+        "consistent": bool(effective_name and effective_email and (not last or (effective_email.lower() == (last.get("author_email") or "").lower()))),
+        "findings": findings,
+        "identity_changed": False,
+        "policy": "Never alter git config, never rewrite history, never invent an identity; ask the owner when identity is missing or mismatched.",
+    }
+
+
+def log(project: str | Path, limit: int = 15) -> dict[str, Any]:
+    project = Path(project).expanduser().resolve()
+    if not is_repo(project):
+        return {"ok": True, "is_repo": False, "commits": []}
+    res = _git(project, ["log", f"-{max(1, min(int(limit or 15), 100))}", "--format=%h%x00%an%x00%ae%x00%cI%x00%s"])
+    commits: list[dict[str, str]] = []
+    for line in res["stdout"].splitlines():
+        parts = (line.split("\x00") + ["", "", "", "", ""])[:5]
+        if parts[0]:
+            commits.append({"sha": parts[0], "author": parts[1], "email": parts[2], "date": parts[3], "subject": parts[4]})
+    return {"ok": True, "is_repo": True, "count": len(commits), "commits": commits}
+
+
+def create_checkpoint(project: str | Path, message: str = "", *, allow_empty: bool = False) -> dict[str, Any]:
+    project = Path(project).expanduser().resolve()
+    st = status(project)
+    if not st.get("is_repo"):
+        return {"ok": False, "error": "Not a Git repository; initialize one or add the project to Git before checkpointing."}
+    if st.get("operations_in_progress"):
+        return {"ok": False, "error": "A Git operation is in progress; finish or abort it before checkpointing.", "operations_in_progress": st["operations_in_progress"]}
+    ident = identity(project)
+    if not ident.get("configured"):
+        return {"ok": False, "error": "Git identity is not configured (user.name/user.email). NeuroForge will not invent an identity; configure it for this repository first.", "identity": ident}
+    if not st.get("dirty") and not allow_empty:
+        return {"ok": False, "error": "Nothing to checkpoint; the working tree is clean.", "status": st}
+    add = _git(project, ["add", "-A"])
+    if not add["ok"]:
+        return {"ok": False, "error": "git add failed: " + add["stderr"].strip()[:300]}
+    final_message = (message or "").strip() or f"chore: checkpoint before NeuroForge changes ({now()})"
+    commit = _git(project, ["commit", "-m", final_message], timeout=60)
+    if not commit["ok"] and not allow_empty:
+        return {"ok": False, "error": "git commit failed: " + (commit["stderr"] or commit["stdout"]).strip()[:400]}
+    if not commit["ok"] and allow_empty:
+        commit = _git(project, ["commit", "--allow-empty", "-m", final_message], timeout=60)
+    if not commit["ok"]:
+        return {"ok": False, "error": "git commit failed: " + (commit["stderr"] or commit["stdout"]).strip()[:400]}
+    sha = _git(project, ["rev-parse", "--short", "HEAD"])["stdout"].strip()
+    return {
+        "ok": True,
+        "created": True,
+        "sha": sha,
+        "message": final_message,
+        "branch": st.get("branch"),
+        "files_checkpointed": len(st.get("changes") or []),
+        "author": ident.get("effective"),
+        "pushed": False,
+        "note": "Checkpoint is a local commit using the repository's existing identity; nothing was pushed.",
+    }
+
+
+def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup: bool = True) -> dict[str, Any]:
+    project = Path(project).expanduser().resolve()
+    if not str(ref or "").strip():
+        return {"ok": False, "error": "A commit ref (sha, HEAD~1, branch or tag) is required to restore."}
+    st = status(project)
+    if not st.get("is_repo"):
+        return {"ok": False, "error": "Not a Git repository."}
+    if st.get("operations_in_progress"):
+        return {"ok": False, "error": "A Git operation is in progress; finish or abort it before restoring.", "operations_in_progress": st["operations_in_progress"]}
+    resolved = _git(project, ["rev-parse", "--verify", f"{ref}^{{commit}}"])
+    if not resolved["ok"]:
+        return {"ok": False, "error": f"Unknown commit ref: {ref}"}
+    target_sha = resolved["stdout"].strip()
+    if target_sha == _git(project, ["rev-parse", "HEAD"])["stdout"].strip() and not st.get("dirty"):
+        return {"ok": True, "restored": False, "message": "Already at the requested commit with a clean working tree.", "target": target_sha[:12]}
+    diff_stat = _git(project, ["diff", "--stat", target_sha, "--"]).get("stdout", "").strip()
+    commits_between = _git(project, ["rev-list", "--count", f"{target_sha}..HEAD"]).get("stdout", "0").strip()
+    untracked = st.get("untracked") or []
+    preview = {
+        "target": target_sha[:12],
+        "current_head": st.get("head"),
+        "branch": st.get("branch"),
+        "commits_discarded_from_branch": int(commits_between) if commits_between.isdigit() else 0,
+        "dirty_files": len(st.get("changes") or []),
+        "untracked_files": len(untracked),
+        "diff_stat": diff_stat[:2000],
+    }
+    if not confirm:
+        return {
+            "ok": False,
+            "requires_confirmation": True,
+            "error": "Restore is destructive (git reset --hard) and requires explicit --confirm / approved action.",
+            "preview": preview,
+            "note": "No files were changed. Re-run with confirmation after reviewing the preview.",
+        }
+    backup_sha = ""
+    if keep_backup and st.get("dirty"):
+        stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}"], timeout=60)
+        if not stash["ok"]:
+            return {"ok": False, "error": "Could not create the safety stash of uncommitted work; refusing destructive restore: " + stash["stderr"].strip()[:300], "preview": preview}
+        backup_sha = _git(project, ["rev-parse", "stash@{0}"])["stdout"].strip()
+    reset = _git(project, ["reset", "--hard", target_sha], timeout=60)
+    if not reset["ok"]:
+        return {"ok": False, "error": "git reset failed: " + reset["stderr"].strip()[:400], "backup_stash": backup_sha, "preview": preview}
+    new_head = _git(project, ["rev-parse", "--short", "HEAD"])["stdout"].strip()
+    return {
+        "ok": True,
+        "restored": True,
+        "restored_to": new_head,
+        "target_full": target_sha,
+        "backup_stash": backup_sha,
+        "safety_backup": bool(backup_sha),
+        "preview": preview,
+        "pushed": False,
+        "note": "Local-only restore performed with explicit confirmation; remote history was not touched."
+        + (f" Uncommitted work is preserved in stash {backup_sha}." if backup_sha else ""),
+    }
+
+
+__all__ = ["create_checkpoint", "identity", "is_repo", "log", "restore", "status"]

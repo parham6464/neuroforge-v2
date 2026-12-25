@@ -16,10 +16,20 @@ from . import (
     IDENTITY,
     __version__,
     aeaf,
+    archhealth,
     dsi,
+    economics,
     ere,
+    gitops,
+    graph,
+    knowledge,
+    observability,
+    peig,
     pesm,
     pxi,
+    repro,
+    trust,
+    twin,
 )
 from .analyzer import analyze_project
 from .deps import dependency_inventory
@@ -59,6 +69,7 @@ IMPLEMENTED = {
     "benchmark-engineering", "self-guard", "benchmark-ai-first", "assist", "memory", "tech", "research",
     "sources", "capabilities", "agents", "mcp", "route", "context", "map", "guide", "business-analyze",
     "health", "security-audit", "dsi", "pesm", "aeaf", "pxi", "ere",
+    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ",
 }
 
 
@@ -298,6 +309,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=int, default=300)
     p.add_argument("--auto-discover", action="store_true")
     p.add_argument("--pesm-baseline", help="Require PESM scope audit against this baseline label/path")
+    p.add_argument("--peig", action="store_true", help="Also run the PEIG Product Readiness Audit as a required gate check (fails on exposed secrets/debug/raw errors)")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
     p = sub.add_parser("dsi", help="Deep Source Intelligence: evidence-backed source analysis, feature catalog, mapping and transfer plan")
@@ -385,6 +397,134 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--as-of", default="")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
+    p = sub.add_parser("peig", help="Product Experience & Identity Governance: user-facing content, exposure, identity/attribution, product-native behavior and metadata audit")
+    p.add_argument("action", nargs="?", choices=list(peig.PEIG_MODES), default="run")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("graph", help="Causal graph: confidence-tagged dependency graph, blast radius and standalone index.html")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--html", action="store_true", default=True)
+    p.add_argument("--no-html", dest="html", action="store_false")
+    p.add_argument("--output", "--out", dest="output")
+    p.add_argument("--max-nodes", type=int, default=300)
+    p.add_argument("--diff", default="")
+    p.add_argument("--diff-file", default="")
+    p.add_argument("--changed-file", action="append", default=[])
+    p.add_argument("--no-build", action="store_true")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("git", help="Local-only Git helpers: status, identity, log, checkpoint and confirmation-gated restore")
+    p.add_argument("action", nargs="?", choices=["status", "identity", "log", "checkpoint", "restore"], default="status")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--message", default="")
+    p.add_argument("--ref", default="")
+    p.add_argument("--confirm", action="store_true")
+    p.add_argument("--no-backup", action="store_true")
+    p.add_argument("--allow-empty", action="store_true")
+    p.add_argument("--limit", type=int, default=15)
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("observe", help="Engineering Observability & Evaluation: evidence ledger, evaluation, failure patterns and timeline replay")
+    p.add_argument("action", nargs="?", choices=["evaluate", "patterns", "replay", "report", "decision", "attempt", "claim", "record"], default="report")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--run-id", default="")
+    p.add_argument("--decision", default="")
+    p.add_argument("--assumptions", action="append", default=[])
+    p.add_argument("--evidence", action="append", default=[])
+    p.add_argument("--task", default="")
+    p.add_argument("--approach", default="")
+    p.add_argument("--outcome", default="failed")
+    p.add_argument("--family", default="")
+    p.add_argument("--claim", default="")
+    p.add_argument("--verified", action="store_true")
+    p.add_argument("--kind", default="note")
+    p.add_argument("--data", default="")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("trust", help="Secure Execution & Trust Boundary: risk classification, permission decisions, approvals, untrusted content and audit log")
+    p.add_argument("action", nargs="?", choices=["classify", "evaluate", "manifest", "scan-content", "audit-log", "approve", "posture"], default="manifest")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--actor", default="ai_agent")
+    p.add_argument("--tool", default="")
+    p.add_argument("--operation", "--action", dest="operation", default="")
+    p.add_argument("--path", default="")
+    p.add_argument("--command", default="")
+    p.add_argument("--network", default="")
+    p.add_argument("--external", action="store_true")
+    p.add_argument("--environment", default="")
+    p.add_argument("--approval-id", default="")
+    p.add_argument("--content", default="")
+    p.add_argument("--content-file", default="")
+    p.add_argument("--limit", type=int, default=50)
+    p.add_argument("--request-id", default="")
+    p.add_argument("--approved-by", default="")
+    p.add_argument("--note", default="")
+    p.add_argument("--acknowledge-critical", action="store_true")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("twin", help="Project Digital Twin: evidence-based incremental project representation, staleness and cross-layer impact")
+    p.add_argument("action", nargs="?", choices=["build", "update", "status", "query", "impact", "report"], default="build")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--query", default="")
+    p.add_argument("--file", action="append", default=[])
+    p.add_argument("--depth", type=int, default=3)
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--refresh", action="store_true")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("knowledge", help="Knowledge Integrity & Research Intelligence: provenance-aware claims, version/staleness/conflict checks and evidence synthesis")
+    p.add_argument("action", nargs="?", choices=["add-source", "add", "list", "check", "synthesize", "report"], default="list")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--claim", default="")
+    p.add_argument("--topic", default="")
+    p.add_argument("--key", default="")
+    p.add_argument("--source-url", default="")
+    p.add_argument("--source-type", default="")
+    p.add_argument("--software-version", default="")
+    p.add_argument("--ecosystem", default="")
+    p.add_argument("--published-at", default="")
+    p.add_argument("--retrieved-at", default="")
+    p.add_argument("--confidence", type=float, default=None)
+    p.add_argument("--limitations", default="")
+    p.add_argument("--evidence", default="")
+    p.add_argument("--alternatives", action="append", default=[])
+    p.add_argument("--url", default="")
+    p.add_argument("--title", default="")
+    p.add_argument("--publisher", default="")
+    p.add_argument("--status", default="")
+    p.add_argument("--as-of", default="")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("repro", help="Engineering Reproducibility: secret-free environment manifest, lockfile/runtime drift detection and reproduction reports")
+    p.add_argument("action", nargs="?", choices=["manifest", "drift", "diagnose", "report"], default="report")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--other", default="")
+    p.add_argument("--symptom", default="")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("arch", help="Technical Debt & Architecture Health: defects, coupling, complexity, duplication, dead code, missing tests, debt lifecycle")
+    p.add_argument("action", nargs="?", choices=["scan", "list", "ack", "verify", "remediate-plan"], default="scan")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--item-id", action="append", default=[])
+    p.add_argument("--by", default="")
+    p.add_argument("--note", default="")
+    p.add_argument("--status", default="")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("econ", help="Engineering Economics: range-based effort/infrastructure estimates with assumptions, uncertainty and trade-off comparison")
+    p.add_argument("action", nargs="?", choices=["estimate", "compare", "templates", "report"], default="estimate")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--inputs", default="")
+    p.add_argument("--prices", default="")
+    p.add_argument("--alternatives", default="")
+    p.add_argument("--priorities", default="")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
     p = sub.add_parser("review", help="Read-only diff review checklist")
     p.add_argument("--project", "-p", default=os.getcwd())
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
@@ -455,7 +595,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("files", nargs="*")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
-    p = sub.add_parser("mcp", help="Run the 14-tool MCP stdio server")
+    p = sub.add_parser("mcp", help="Run the 29-tool MCP stdio server")
     p.add_argument("--project", "-p", default=os.getcwd())
 
     return parser
@@ -602,7 +742,7 @@ def main(argv: list[str] | None = None) -> int:
             human = f"findings={len(payload['findings'])} high_or_critical={payload['high_or_critical']} files_scanned={payload['files_scanned']}\n" + "\n".join(f"- [{f['severity']}] {f['title']} ({f['file']}:{f['line']})" for f in payload["findings"][:12])
             _emit(payload, as_json, human)
         elif cmd == "verify":
-            payload = run_verify(args.project, label=args.label, test_cmd=args.test_cmd, lint_cmd=args.lint_cmd, url=args.url, auto_discover=args.auto_discover, timeout=args.timeout, pesm_baseline=getattr(args, "pesm_baseline", None))
+            payload = run_verify(args.project, label=args.label, test_cmd=args.test_cmd, lint_cmd=args.lint_cmd, url=args.url, auto_discover=args.auto_discover, timeout=args.timeout, pesm_baseline=getattr(args, "pesm_baseline", None), peig=bool(getattr(args, "peig", False)))
             human = f"Quality Gate: {payload['status']} — {payload['gate']['summary']}\nEvidence: {payload['evidence_file']}\n" + "\n".join(f"- {c['name']}: {c['status']} ({c.get('reason', '')})" for c in payload["checks"])
             _emit(payload, as_json, human)
             code = int(payload["exit_code"])
@@ -821,6 +961,203 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         human = f"ERE {args.action}: risk={payload['risk']['level']} release_strategy={payload.get('deployment_strategy', {}).get('recommended_strategy')} gates={len(payload.get('release_gates') or [])} artifacts={(payload.get('artifacts') or {}).get('directory') or 'not_written'}"
                 _emit(payload, as_json, human)
+        elif cmd == "peig":
+            project = _require_project(args.project)
+            payload = peig.run_peig(project, args.request or "", mode=args.action, output_dir=args.out)
+            if args.action == "identity":
+                human = f"PEIG identity: configured={payload.get('configured')} consistent={payload.get('consistent')} agent_like={payload.get('agent_like_identity')} findings={len(payload.get('findings') or [])}"
+            elif args.action == "policy":
+                human = f"PEIG policy: product={payload['policy'].get('product_name', {}).get('value')} language={payload['policy'].get('primary_language')}"
+            else:
+                g = payload.get("gate") or {}
+                human = f"PEIG {payload.get('mode')}: {g.get('status')} - findings={payload.get('counts', {}).get('total', 0)} blocking_commit={g.get('blocks_git_commit')} artifacts={(payload.get('artifacts') or {}).get('directory') or 'not_written'}"
+            _emit(payload, as_json, human)
+            if args.action in {"audit", "run", "identity", "remediate"} and (payload.get("gate") or {}).get("status") == "FAIL":
+                code = 1
+        elif cmd == "graph":
+            project = _require_project(args.project)
+            diff_text = args.diff or ""
+            if args.diff_file:
+                diff_text += "\n" + Path(args.diff_file).read_text(encoding="utf-8", errors="replace")
+            payload = graph.run_graph(project, html=args.html, output=args.output, max_nodes=args.max_nodes, diff_text=diff_text, changed_files=args.changed_file or None, build=not args.no_build)
+            s = payload["stats"]
+            human = f"Causal graph: files={s['files_shown']}/{s['files_total']} edges={s['edges_shown']} ({s['inferred_edges']} inferred) html={payload.get('html')}"
+            _emit(payload, as_json, human)
+        elif cmd == "git":
+            project = _require_project(args.project)
+            if args.action == "status":
+                payload = gitops.status(project)
+                human = f"Git: repo={payload.get('is_repo')} branch={payload.get('branch')} head={payload.get('head')} dirty={payload.get('dirty')}"
+            elif args.action == "identity":
+                payload = gitops.identity(project)
+                human = f"Git identity: configured={payload.get('configured')} consistent={payload.get('consistent')} agent_like={payload.get('agent_like_identity')}"
+            elif args.action == "log":
+                payload = gitops.log(project, args.limit)
+                human = "\n".join(f"{c['sha']} {c['subject']}" for c in payload.get("commits") or []) or "No commits"
+            elif args.action == "checkpoint":
+                payload = gitops.create_checkpoint(project, args.message, allow_empty=bool(args.allow_empty))
+                human = f"Git checkpoint: {payload.get('sha')}" if payload.get("ok") else f"Git checkpoint refused: {payload.get('error')}"
+            else:
+                payload = gitops.restore(project, args.ref, confirm=bool(args.confirm), keep_backup=not args.no_backup)
+                human = f"Git restore: {payload.get('restored_to')}" if payload.get("ok") else f"Git restore: {payload.get('error')}"
+            _emit(payload, as_json, human)
+            if not payload.get("ok"):
+                code = 1
+        elif cmd == "observe":
+            project = _require_project(args.project)
+            if args.action == "evaluate":
+                payload = observability.evaluate(project, args.run_id or None)
+                human = f"Observability evaluation: {payload.get('evaluation')} verified={payload.get('verified')}"
+            elif args.action == "patterns":
+                payload = observability.detect_patterns(project)
+                human = f"Observability patterns: {payload.get('pattern_count')} pattern(s) across {payload.get('events')} events"
+            elif args.action == "replay":
+                payload = observability.replay(project, args.run_id or None)
+                human = f"Observability replay: {payload.get('event_count')} event(s) reconstructed; deterministic_replay=false"
+            elif args.action == "report":
+                payload = observability.report(project)
+                human = f"Observability report: events={payload['events_total']} verify_runs={payload['verify_runs']} latest={(payload.get('latest_evaluation') or {}).get('evaluation')}"
+            elif args.action == "decision":
+                payload = observability.record_decision(project, args.decision, assumptions=args.assumptions, evidence=args.evidence, task=args.task)
+                human = f"Recorded decision event {payload['event']['id']}"
+            elif args.action == "attempt":
+                payload = observability.record_attempt(project, args.task, args.approach, args.outcome, family=args.family, evidence="; ".join(args.evidence))
+                human = f"Recorded attempt event {payload['event']['id']} outcome={args.outcome}"
+            elif args.action == "claim":
+                payload = observability.record_claim(project, args.task, args.claim, evidence_refs=args.evidence, verified=bool(args.verified))
+                human = f"Recorded claim event {payload['event']['id']} claimed_verified={bool(args.verified)}"
+            else:
+                data = json.loads(args.data) if args.data else {}
+                payload = observability.record_event(project, args.kind, **data)
+                human = f"Recorded event {payload['event']['id']} kind={args.kind}"
+            _emit(payload, as_json, human)
+        elif cmd == "trust":
+            project = _require_project(args.project)
+            if args.action == "manifest":
+                payload = trust.manifest()
+                human = f"Trust manifest: {len(payload['tools'])} tools, actors={', '.join(sorted(payload['actors']))}"
+            elif args.action == "classify":
+                payload = trust.classify_operation(project, {"tool": args.tool, "action": args.operation, "path": args.path, "command": args.command, "network": args.network, "external": args.external, "environment": args.environment})
+                human = f"Trust classification: risk={payload['risk']} requires_approval={payload['requires_approval']}"
+            elif args.action == "evaluate":
+                payload = trust.evaluate(project, actor=args.actor, tool=args.tool, action=args.operation, path=args.path, command=args.command, network=args.network, external=bool(args.external), environment=args.environment, approval_id=args.approval_id)
+                human = f"Trust decision: {payload['decision']} risk={payload['risk']} request_id={payload['request_id']}"
+            elif args.action == "scan-content":
+                content = args.content
+                if args.content_file:
+                    content = Path(args.content_file).read_text(encoding="utf-8", errors="replace")
+                payload = trust.scan_untrusted_content(content, source=args.content_file or "inline")
+                human = f"Untrusted content: suspicious={payload['suspicious']} signals={len(payload['signals'])} executable_instructions=false"
+            elif args.action == "approve":
+                payload = trust.approve(project, args.request_id, approved_by=args.approved_by, note=args.note, acknowledge_critical=bool(args.acknowledge_critical))
+                human = f"Trust approval recorded for {args.request_id}" if payload.get("ok") else f"Trust approval rejected: {payload.get('error')}"
+            elif args.action == "audit-log":
+                payload = trust.audit_log(project, args.limit)
+                human = f"Trust audit log entries: {payload['count']}"
+            else:
+                payload = trust.security_posture(project)
+                human = f"Trust posture: high_or_critical={payload['static_scan']['high_or_critical']} approvals={payload['approvals']} audit_entries={payload['audit_entries']}"
+            _emit(payload, as_json, human)
+            if args.action in {"evaluate", "approve"} and payload.get("ok") is False:
+                code = 1
+        elif cmd == "twin":
+            project = _require_project(args.project)
+            if args.action in {"build", "update", "report"}:
+                payload = twin.build_twin(project, force=bool(args.force))
+                if args.action == "report":
+                    payload["status"] = twin.status_twin(project)
+                u = payload.get("update") or {}
+                human = f"Digital twin: {u.get('mode')} nodes={payload['stats']['nodes']} edges={payload['stats']['edges']} (inferred={payload['stats']['inferred_edges']}) output={(payload.get('outputs') or {}).get('json')}"
+            elif args.action == "status":
+                payload = twin.status_twin(project)
+                human = f"Digital twin: exists={payload.get('exists')} stale={payload.get('stale')} changes={payload.get('changes_count', 0)}"
+            elif args.action == "query":
+                payload = twin.query_twin(project, args.query)
+                human = f"Digital twin query matches: {payload.get('count', 0)}"
+            else:
+                payload = twin.impact_in_twin(project, list(args.file or []), depth=args.depth, refresh=bool(args.refresh))
+                human = f"Digital twin impact: affected={payload.get('affected_count')} confirmed={len(payload.get('confirmed_affected') or [])} inferred_only={len(payload.get('inferred_only_affected') or [])} stale={payload.get('stale')}"
+            _emit(payload, as_json, human)
+        elif cmd == "knowledge":
+            project = _require_project(args.project)
+            if args.action == "add-source":
+                payload = knowledge.add_source(project, url=args.url, source_type=args.source_type or "unknown", title=args.title, publisher=args.publisher, software_version=args.software_version, published_at=args.published_at, retrieved_at=args.retrieved_at)
+                human = f"Knowledge source added: {payload.get('source', {}).get('id')}" if payload.get("ok") else f"Knowledge source rejected: {payload.get('error')}"
+            elif args.action == "add":
+                payload = knowledge.add_claim(project, args.claim, topic=args.topic, key=args.key, source_url=args.source_url, source_type=args.source_type, software_version=args.software_version, ecosystem=args.ecosystem, published_at=args.published_at, retrieved_at=args.retrieved_at, confidence=args.confidence, limitations=args.limitations, evidence=args.evidence, alternatives=args.alternatives)
+                human = f"Knowledge claim stored: {payload.get('claim', {}).get('id')} lifecycle={payload.get('claim', {}).get('lifecycle')}" if payload.get("ok") else f"Knowledge claim rejected: {payload.get('error')}"
+            elif args.action == "list":
+                payload = knowledge.list_claims(project, topic=args.topic, status=args.status)
+                human = f"Knowledge claims: {payload['count']}"
+            elif args.action == "check":
+                payload = knowledge.revalidate(project, as_of=args.as_of)
+                human = f"Knowledge revalidated: {payload.get('checked', 0)} claim(s); counts={payload.get('counts')}"
+            elif args.action == "synthesize":
+                payload = knowledge.synthesize(project, args.topic)
+                human = f"Knowledge synthesis ({args.topic}): {payload.get('summary')}"
+            else:
+                payload = knowledge.report(project)
+                human = f"Knowledge report: claims={payload['claims']} sources={payload['sources']} lifecycle={payload['lifecycle_counts']}"
+            _emit(payload, as_json, human)
+            if args.action in {"add", "add-source"} and payload.get("ok") is False:
+                code = 1
+        elif cmd == "repro":
+            project = _require_project(args.project)
+            if args.action == "manifest":
+                payload = repro.write_manifest(project, output_dir=args.out)
+                human = f"Repro manifest: managers={', '.join(payload['package_managers']) or 'unknown'} lockfiles={len(payload['lockfiles'])} env_keys={len(payload['env']['referenced_keys'])} output={(payload.get('artifacts') or {}).get('environment_json')}"
+            elif args.action == "drift":
+                payload = repro.detect_drift(project, args.other or None)
+                human = f"Repro drift: {payload['drift_count']} finding(s) highest={payload['highest_severity']}"
+            elif args.action == "diagnose":
+                payload = repro.diagnose(project, args.symptom, args.other or None)
+                human = f"Repro diagnosis: likely_differences={len(payload['likely_differences'])} drift_count={payload['drift_count']}"
+            else:
+                payload = repro.report(project, other_manifest=args.other or None)
+                human = f"Repro report: drift={payload['drift']['drift_count']} report={(payload.get('artifacts') or {}).get('report_md')}"
+            _emit(payload, as_json, human)
+        elif cmd == "arch":
+            project = _require_project(args.project)
+            if args.action == "scan":
+                payload = archhealth.scan_architecture(project, persist=True)
+                h = payload["health"]
+                human = f"Architecture health: {h['status']} confirmed_defects={h['confirmed_defects']} maintenance_risks={h['maintenance_risks']} improvements={h['improvements']}"
+            elif args.action == "list":
+                payload = archhealth.list_debt(project, status=args.status)
+                human = f"Debt items: {payload['count']} counts={payload['counts']}"
+            elif args.action == "ack":
+                item_id = (args.item_id or [""])[0]
+                payload = archhealth.acknowledge_debt(project, item_id, by=args.by, note=args.note)
+                human = f"Debt item {item_id}: acknowledged" if payload.get("ok") else f"Debt ack failed: {payload.get('error')}"
+            elif args.action == "verify":
+                payload = archhealth.verify_remediation(project, args.item_id or None)
+                human = f"Debt verification: resolved={len(payload['verified_resolved'])} still_present={len(payload['still_present'])}"
+            else:
+                payload = archhealth.remediate_plan(project)
+                human = f"Debt remediation plan: {payload['count']} open item(s); plan only, no automatic refactor"
+            _emit(payload, as_json, human)
+            if args.action == "ack" and payload.get("ok") is False:
+                code = 1
+        elif cmd == "econ":
+            project = _require_project(args.project)
+            inputs = json.loads(args.inputs) if args.inputs else None
+            prices = json.loads(args.prices) if args.prices else None
+            if args.action == "templates":
+                payload = economics.templates()
+                human = "Economics templates: " + ", ".join(payload["categories"])
+            elif args.action == "compare":
+                payload = economics.compare(project, json.loads(args.alternatives) if args.alternatives else [], priorities=json.loads(args.priorities) if args.priorities else None, prices=prices)
+                human = f"Economics compare: alternatives={len(payload.get('tradeoff_matrix') or [])} recommended={payload.get('recommended_strategy')}" if payload.get("ok") else f"Economics compare failed: {payload.get('error')}"
+            elif args.action == "estimate":
+                payload = economics.estimate(project, request=args.request, inputs=inputs, prices=prices)
+                infra = payload["estimates"]["monthly_infrastructure"]
+                human = f"Economics estimate: infra_monthly={infra['low']}..{infra['high']} {infra['status']} effort={payload['estimates']['effort']['status']} uncertainty={payload['uncertainty']['level']}"
+            else:
+                payload = economics.report(project, request=args.request, inputs=inputs, prices=prices, alternatives=json.loads(args.alternatives) if args.alternatives else None, priorities=json.loads(args.priorities) if args.priorities else None)
+                human = f"Economics report: {(payload.get('artifacts') or {}).get('markdown')}"
+            _emit(payload, as_json, human)
+            if payload.get("ok") is False:
+                code = 1
         elif cmd == "review":
             project = _require_project(args.project)
             diff_stat = _run_git(["diff", "--stat"], project)

@@ -93,6 +93,22 @@ def analyze_impact(project_path: str | Path, changed_files: list[str], symbols: 
     risk = "high" if risk_score >= 5 else ("medium" if risk_score >= 2 else "low")
     risk_reasons = reasons
     evolution_impact = ere.quick_impact(project, changed + unknown)
+    try:
+        from . import twin as _twin
+
+        twin_impact = _twin.impact_in_twin(project, changed + unknown, depth=depth, persist=False)
+        twin_advisory = {
+            "affected_count": twin_impact.get("affected_count"),
+            "affected_routes": twin_impact.get("affected_routes"),
+            "affected_models": twin_impact.get("affected_models"),
+            "affected_tests": twin_impact.get("affected_tests"),
+            "confirmed_affected": twin_impact.get("confirmed_affected"),
+            "inferred_only_affected": twin_impact.get("inferred_only_affected"),
+            "confidence": twin_impact.get("confidence"),
+            "note": "Digital-twin advisory: EXTRACTED edges are statically confirmed; INFERRED links are heuristic cross-layer relations (persisted twin may add more edges).",
+        }
+    except Exception as exc:
+        twin_advisory = {"error": f"{type(exc).__name__}: {exc}", "note": "Digital-twin advisory could not be computed."}
     return {
         "ok": True,
         "project": str(project),
@@ -109,5 +125,7 @@ def analyze_impact(project_path: str | Path, changed_files: list[str], symbols: 
         "risk": risk,
         "risk_reasons": risk_reasons,
         "evolution_impact": evolution_impact,
+        "twin_impact": twin_advisory,
+        "peig_hint": {"applies": bool(analysis["routes"] or analysis["models"]), "note": "If the change touches user-facing copy, pages, metadata, identity or release surfaces, run `neuroforge peig audit --project <path> --json`."},
         "note": "Static import graph only; dynamic imports/reflection/external consumers remain unknowns. Evolution impact is advisory and requires contract/migration evidence.",
     }

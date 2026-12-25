@@ -13,7 +13,7 @@ flowchart LR
   U[User request] --> A[AGENTS.md + MAP.md]
   A --> R[01_intake/ROUTING.md]
   R --> P[Selected CONTEXT cards + references]
-  P --> T[Thin runtime: analyze / plan / impact / verify / dsi / pesm / aeaf / pxi / ere]
+  P --> T[Thin runtime: analyze / plan / impact / verify / dsi / pesm / aeaf / pxi / ere / peig / graph / git / observe / trust / twin / knowledge / repro / arch / econ]
   P --> W[Model follows playbooks with native tools]
   T --> E[.neuroforge evidence + .neurocode project state]
   W --> E
@@ -23,7 +23,7 @@ flowchart LR
   X --> P
 ```
 
-- **Master map**: [MAP.md](MAP.md) routes to 19 paths (14 original routes plus DSI `NF-14`, PESM `NF-15`, AEAF `NF-16`, PXI `NF-17`, ERE `NF-18`); [AGENTS.md](AGENTS.md) is the small entry file every agent reads.
+- **Master map**: [MAP.md](MAP.md) routes to 20 paths (14 original routes plus DSI `NF-14`, PESM `NF-15`, AEAF `NF-16`, PXI `NF-17`, ERE `NF-18`, PEIG `NF-19`); [AGENTS.md](AGENTS.md) is the small entry file every agent reads.
 - **Factory vs product**: playbooks, knowledge and templates live in this repo. A target project gets `.neurocode` (human contract) and `.neuroforge/` (state, memory, missions, evidence, AEAF exploration, PESM baselines, DSI artifacts, PXI product registry/audits).
 - **Thin Python runtime**: no third-party runtime dependencies. It loads maps, scans project trees, analyses impact, scans for risky patterns, runs real commands, evaluates the Quality Gate and speaks CLI + MCP.
 - **Deep Source Intelligence (DSI)**: `neuroforge dsi` turns local or remote repositories into evidence-backed inventory, architecture reconstruction, dependency/call/inheritance/data-flow graphs (JSON + DOT), a broad feature catalog with evaluation, target mapping and a license/security-gated transfer plan. Python uses AST; other languages are honestly labeled lexical/static inference. Untrusted source is never executed; remote clones require explicit approval.
@@ -31,8 +31,11 @@ flowchart LR
 - **Adaptive Exploration & Anti-Fixation (AEAF)**: `neuroforge aeaf` persists objectives/constraints/assumptions/attempts/hypotheses, classifies strategy families, detects fixation contextually (not by fixed retry count), triggers independent reasoning/reset, tracks experiments and only accepts impossibility claims with evidence and a search boundary. `plan` consumes AEAF state and injects `NF-16` guidance when needed.
 - **Product Experience Intelligence (PXI)**: `neuroforge pxi` applies **Requested Features != Complete Product**: reconstructs product category/platform/lifecycle and multi-actor context, discovers broad implicit product/UX/performance/workflow/accessibility opportunities without premature filtering, preserves uncertain/deferred/authorization-gated items, runs evidence-based Product Quality Audit (verified vs suspected vs unverified findings) and produces category-appropriate real validation and scoped execution plans. `plan` includes `NF-17` for full engineering and a `pxi` advice block.
 - **Evolution & Release Engineering (ERE)**: `neuroforge ere` treats application, API contract, database schema, client and deployment versions as independent. It inventories versions from evidence, compares old/new JSON/OpenAPI contracts direction-aware (breaking vs non-breaking, semantic changes), generates compatibility adapter/versioning strategies, analyzes Django/SQL migrations with Expand/Contract + legacy-reference checks, models feasible deployment strategies only from infrastructure evidence, separates code vs database rollback, tracks deprecation/feature lifecycles, and produces artifact-backed release/verification/rollback plans. `plan` adds `NF-18` and an `ere` advice block for evidenced compatibility/release impact; `impact` adds an `evolution_impact` advisory. It never runs production migrations, deployments or legacy removals automatically.
+- **PEIG · Product Experience & Identity Governance (NF-19)**: `neuroforge peig policy|audit|identity|remediate|run` (plus `verify --peig`) audits what real users see across 10 dimensions — user-facing content, product-native behavior, information exposure, identity/attribution, brand, frontend polish, metadata, error handling, accessibility and production readiness. It flags framework boilerplate, placeholder/demo copy, raw stack traces/debug mode, public admin links, Sitemap-in-navigation, unwanted AI signatures, placeholder metadata and Git identity mismatches while preserving legal/third-party attribution and legitimate infrastructure (sitemap.xml/robots.txt). Findings are evidence-based, context-aware and permission-classified for remediation; identity/Git/legal/authorization changes always require the owner; `NF-19` auto-routes at design, implementation and release time.
+- **Seven advanced capabilities (integrated, not parallel systems)**: `neuroforge observe` (append-only evidence ledger auto-fed by `verify`, verified vs self-reported evaluation, failure patterns, evidence timeline replay), `neuroforge trust` (actor/tool permission model, LOW–CRITICAL risk classification, path/command policies, untrusted-content injection scan, scoped approvals, audit log), `neuroforge twin` (incremental Project Digital Twin with EXTRACTED/INFERRED confidence, staleness, cross-layer impact), `neuroforge knowledge` (provenance-aware claims with version/staleness/deprecation/contradiction checks and evidence-only synthesis), `neuroforge repro` (secret-free environment manifest, lockfile/runtime/config drift, diagnosis, reproduction report), `neuroforge arch` (circular dependencies, coupling, god objects, complexity, duplicate logic, dead-code candidates, missing tests, dependency risks; transparent prioritization and debt lifecycle), and `neuroforge econ` (range-based effort/infrastructure estimates with assumptions/uncertainty and trade-off comparison that never auto-selects the cheapest). Details: [12_capabilities/advanced-engineering-intelligence.md](12_capabilities/advanced-engineering-intelligence.md).
+- **Causal graph & Git safety**: `neuroforge graph` (Graphify-inspired local deterministic graph: EXTRACTED/INFERRED edges, hot/god nodes, subsystems, reverse blast cone from a diff, auto-update, report + JSON + standalone interactive `index.html`). `neuroforge git` provides local-only status, identity inspection (never changes config), log, checkpoint commits with the existing owner identity and confirmation-gated restore that preserves a safety stash.
 - **ICM attribution**: the workspace method follows the open ICM (Interpretable Context Methodology) skill `icm-architect` (MIT, Jake Van Clief) and includes adapted link/index scripts. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **Full legacy surface**: all 52 v0.4.1 CLI command names and the original 14 MCP tools keep their documented v2 homes; five native MCP tools (`dsi`, `pesm`, `aeaf`, `pxi`, `ere`) extend them. See [12_capabilities/legacy-command-map.md](12_capabilities/legacy-command-map.md), [12_capabilities/native-commands.md](12_capabilities/native-commands.md) and `12_capabilities/capability_matrix.xlsx`.
+- **Full legacy surface**: all 52 v0.4.1 CLI command names and the original 14 MCP tools keep their documented v2 homes; native MCP tools (`dsi`, `pesm`, `aeaf`, `pxi`, `ere`, `peig`, `graph`, `git`, `observe`, `trust`, `twin`, `knowledge`, `repro`, `arch`, `econ`) extend them. See [12_capabilities/legacy-command-map.md](12_capabilities/legacy-command-map.md), [12_capabilities/native-commands.md](12_capabilities/native-commands.md) and `12_capabilities/capability_matrix.xlsx`.
 
 ## Quick start (source)
 
@@ -53,6 +56,9 @@ python -m neuroforge aeaf init --project D:\path\to\project --objective "Fix the
 python -m neuroforge pxi run --project D:\path\to\project --request "Add a chat page where users send messages" --json
 python -m neuroforge ere inventory --project D:\path\to\project --json
 python -m neuroforge ere plan --project D:\path\to\project --request "Change API response and database schema safely" --old-contract old.json --new-contract new.json --json
+python -m neuroforge peig audit --project D:\path\to\project --json
+python -m neuroforge graph --project D:\path\to\project --json   # writes .neuroforge/graph/index.html
+python -m neuroforge verify --project D:\path\to\project --peig --test-cmd "python -m pytest -q" --json
 ```
 
 If the package is not installed, run from the repo root with `python -m neuroforge` after `pip install -e .` or set `PYTHONPATH=src`. The runtime locates the workspace automatically from this repo (or from `NEUROFORGE_HOME`).
@@ -61,7 +67,7 @@ If the package is not installed, run from the repo root with `python -m neurofor
 
 ```powershell
 python -I _tools/links.py
-python -I _tools/index.py 00_identity 05_implementation 12_capabilities 13_deep_source_intelligence 14_precision_engineering 15_adaptive_exploration 16_product_experience_intelligence 17_evolution_release_engineering
+python -I _tools/index.py 00_identity 05_implementation 12_capabilities 13_deep_source_intelligence 14_precision_engineering 15_adaptive_exploration 16_product_experience_intelligence 17_evolution_release_engineering 18_product_experience_identity_governance
 python -I _tools/validate_map.py
 python -I _tools/walk_test.py
 python -I _tools/make_workbooks.py

@@ -5,7 +5,22 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import IDENTITY, __version__, aeaf, dsi, ere, pesm, pxi
+from . import (
+    IDENTITY,
+    __version__,
+    aeaf,
+    dsi,
+    ere,
+    gitops,
+    knowledge,
+    observability,
+    peig,
+    pesm,
+    pxi,
+    trust,
+    twin,
+)
+from . import graph as causal_graph
 from .analyzer import scan_project
 from .domains import discover_requirements
 from .paths import workspace_root
@@ -81,6 +96,10 @@ def _risks(mode: str, route: dict[str, Any], domains: list[dict[str, Any]]) -> l
         risks.append("Untrusted source: never execute external repository code on the host; inspect license/provenance and security before capability transfer.")
     if any(item["id"] == "NF-17" for item in route["maps"]) or route["mode"] == "full_engineering":
         risks.append("PXI: Requested Features != Complete Product; discover implicit product/experience opportunities broadly, but implement only authorized evidence-backed scope and preserve deferred opportunities.")
+    if any(item["id"] == "NF-19" for item in route["maps"]):
+        risks.append("PEIG: Users must see the product, not its development environment or AI signatures; hiding an admin link is not authorization (verify backend auth), copy must match real backend state, and Git identity belongs to the owner — never auto-change identity, legal attribution or history.")
+    if any(item["id"] == "NF-19" for item in route["maps"]) or route["mode"] == "full_engineering":
+        risks.append("Advanced engineering capabilities: treat estimates as ranges with assumptions (economics), confirmed vs inferred graph/twin edges, static-only PEIG findings and read-only reproducibility manifests — never fabricate verification, cost precision or citations.")
     return risks
 
 
@@ -148,6 +167,19 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         route["maps"] = [item for item in route["maps"] if item["id"] != "NF-18"]
         gate_index = next((index for index, item in enumerate(route["maps"]) if item["id"] == "NF-06"), len(route["maps"]))
         route["maps"].insert(gate_index, ere_map_obj)
+    peig_advice = peig.planner_advice(project, text, scanned=scanned)
+    if peig_advice.get("apply") and not any(item["id"] == "NF-19" for item in route["maps"]):
+        extra_peig = map_by_id("NF-19", root)
+        if extra_peig:
+            insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] == "NF-06"), len(route["maps"]))
+            route["maps"].insert(insert_at, extra_peig)
+            route["matched_routes"].append({"signals": "PEIG product-experience/identity governance signal", "mode_hint": "any", "maps": ["NF-19"], "hits": peig_advice.get("triggers") or []})
+    # PEIG is a cross-stage governance route: keep it before ERE and the final verification gate.
+    if any(item["id"] == "NF-19" for item in route["maps"]):
+        peig_map_obj = next(item for item in route["maps"] if item["id"] == "NF-19")
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-19"]
+        gate_index = next((index for index, item in enumerate(route["maps"]) if item["id"] == "NF-06"), len(route["maps"]))
+        route["maps"].insert(gate_index, peig_map_obj)
     base_route_ids = {item["id"] for item in select_route(text, route["mode"], root)["maps"]}
     steering = steering_context(text, route["mode"], root, extra_map_ids=[item["id"] for item in route["maps"] if item["id"] not in base_route_ids])
     steps: list[dict[str, Any]] = []
@@ -189,6 +221,9 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
     if ere_advice.get("apply"):
         risks.insert(0, "ERE evolution risk: compare old/new contracts and migration operations, preserve legacy clients with adapters/Expand-Contract, verify backup/restore and rollback, and never execute production migrations/deployments without explicit approval.")
         acceptance.append("ERE: compatibility impact, migration safety, deployment feasibility and rollback/forward-fix plan are evidenced; release gates remain unverified until real checks pass.")
+    if peig_advice.get("apply"):
+        risks.insert(0, "PEIG product-experience governance: " + str(peig_advice.get("mode")) + " (depth=" + str(peig_advice.get("depth")) + "); audit user-facing content, exposure, identity/attribution and metadata before release, and keep every gate unverified until real evidence exists.")
+        acceptance.append("PEIG: the product policy is applied at design/implementation/release time; `peig audit` has no unresolved FAIL findings (or they are documented with owner approval); git identity is verified before consequential commits; warnings are reported honestly.")
     requirements = domain_result["requirements"]
     blueprint = {
         "goal": text,
@@ -238,6 +273,8 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         "aeaf": aeaf_advice,
         "pxi": pxi_advice,
         "ere": ere_advice,
+        "peig": peig_advice,
+        "advanced_capabilities": advanced_capabilities(project, route["mode"]),
         "findings": [],
         "evidence": [],
         "gate": {
@@ -246,7 +283,35 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
             "checks": [],
         },
     }
+    try:
+        if (project / ".neuroforge" / "graph" / "graph.json").is_file():
+            updated = causal_graph.auto_update(project, html=True)
+            plan["graph"] = {"exists": True, "updated": bool(updated.get("updated")), "html": str(project / ".neuroforge" / "graph" / "index.html"), "command": "neuroforge graph --project <path> --json"}
+    except Exception:
+        pass
     return plan
+
+
+def advanced_capabilities(project: Path, mode: str) -> dict[str, Any]:
+    """Lightweight, honest advisory snapshot of the seven advanced capabilities for the plan."""
+    obs_eval = observability.evaluate(project)
+    twin_status = twin.status_twin(project) if (project / ".neuroforge" / "twin" / "twin.json").is_file() else {"exists": False, "stale": True, "note": "No digital twin yet; run `neuroforge twin build`."}
+    graph_status = causal_graph.status(project) if (project / ".neuroforge" / "graph" / "graph.json").is_file() else {"exists": False, "note": "No causal graph yet; run `neuroforge graph --project <path> --json`."}
+    git_st = gitops.status(project)
+    knowledge_rep = knowledge.report(project) if (project / ".neuroforge" / "knowledge" / "claims.json").is_file() else {"claims": 0, "sources": 0, "lifecycle_counts": {}}
+    debt_scan = project / ".neuroforge" / "arch" / "debt.json"
+    return {
+        "note": "Additive advisory snapshot. Each capability has a native CLI command and MCP tool; nothing is executed by planning beyond cheap reads.",
+        "observability": {"evaluation": obs_eval.get("evaluation"), "verified": obs_eval.get("verified"), "latest_run_id": obs_eval.get("run_id"), "command": "neuroforge observe report --project <path> --json"},
+        "trust_boundary": {"actors": sorted(trust.ACTOR_POLICIES), "default_autonomous_risk": trust.ACTOR_POLICIES["ai_agent"]["max_autonomous_risk"], "approval_required_for": ["HIGH", "CRITICAL"], "command": "neuroforge trust evaluate --tool <tool> --operation <op> --json"},
+        "digital_twin": {"exists": twin_status.get("exists"), "stale": twin_status.get("stale"), "stats": twin_status.get("stats"), "command": "neuroforge twin update --project <path> --json"},
+        "knowledge_integrity": {"claims": knowledge_rep.get("claims", 0), "sources": knowledge_rep.get("sources", 0), "lifecycle": knowledge_rep.get("lifecycle_counts") or {}, "command": "neuroforge knowledge report --project <path> --json"},
+        "reproducibility": {"command": "neuroforge repro report --project <path> --json", "note": "Run to build a secret-free manifest and declaration drift report."},
+        "architecture_health": {"debt_store_exists": debt_scan.is_file(), "command": "neuroforge arch scan --project <path> --json"},
+        "engineering_economics": {"command": "neuroforge econ estimate --project <path> --inputs <json> --json", "policy": "ranges with assumptions; never auto-selects cheapest"},
+        "causal_graph": {"exists": graph_status.get("exists"), "stale": graph_status.get("stale"), "html": graph_status.get("html"), "command": "neuroforge graph --project <path> --json"},
+        "git_version_control": {"is_repo": git_st.get("is_repo"), "branch": git_st.get("branch"), "dirty": git_st.get("dirty"), "command": "neuroforge git status|checkpoint|restore --project <path> --json", "restore_requires_confirm": True},
+    }
 
 
 def plan_summary_text(plan: dict[str, Any]) -> str:
