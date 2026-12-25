@@ -14,6 +14,7 @@ from . import (
     dsi,
     ere,
     gitops,
+    gpci,
     gvei,
     knowledge,
     observability,
@@ -190,6 +191,19 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
             if "NF-22" in matched.get("maps", []):
                 matched["maps"] = [m for m in matched["maps"] if m != "NF-22"]
         route["matched_routes"] = [m for m in route.get("matched_routes", []) if m.get("maps")]
+    gpci_advice = gpci.planner_advice(project, text, scanned=scanned)
+    if gpci_advice.get("apply") and not any(item["id"] == "NF-23" for item in route["maps"]):
+        extra_gpci = map_by_id("NF-23", root)
+        if extra_gpci:
+            insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] in {"NF-19", "NF-06"}), len(route["maps"]))
+            route["maps"].insert(insert_at, extra_gpci)
+            route["matched_routes"].append({"signals": "GPCI game product completeness signal", "mode_hint": "any", "maps": ["NF-23"], "hits": gpci_advice.get("triggers") or []})
+    if not gpci_advice.get("apply"):
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-23"]
+        for matched in route.get("matched_routes", []):
+            if "NF-23" in matched.get("maps", []):
+                matched["maps"] = [m for m in matched["maps"] if m != "NF-23"]
+        route["matched_routes"] = [m for m in route.get("matched_routes", []) if m.get("maps")]
     cei_advice = cei.planner_advice(project, text, scanned=scanned)
     if cei_advice.get("apply") and not any(item["id"] == "NF-21" for item in route["maps"]):
         extra_cei = map_by_id("NF-21", root)
@@ -230,6 +244,12 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
             if any(item["id"] == prev for item in route["maps"]):
                 idx = max(idx, next(index for index, item in enumerate(route["maps"]) if item["id"] == prev) + 1)
         route["maps"].insert(idx, gvei_map_obj)
+    # GPCI product completeness follows GVEI and precedes PEIG/ERE/verification.
+    if any(item["id"] == "NF-23" for item in route["maps"]):
+        gpci_map_obj = next(item for item in route["maps"] if item["id"] == "NF-23")
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-23"]
+        idx = next((index for index, item in enumerate(route["maps"]) if item["id"] in {"NF-19", "NF-06"}), len(route["maps"]))
+        route["maps"].insert(idx, gpci_map_obj)
     # PEIG is a cross-stage governance route: keep it before ERE and the final verification gate.
     if any(item["id"] == "NF-19" for item in route["maps"]):
         peig_map_obj = next(item for item in route["maps"] if item["id"] == "NF-19")
@@ -277,6 +297,9 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
     if ere_advice.get("apply"):
         risks.insert(0, "ERE evolution risk: compare old/new contracts and migration operations, preserve legacy clients with adapters/Expand-Contract, verify backup/restore and rollback, and never execute production migrations/deployments without explicit approval.")
         acceptance.append("ERE: compatibility impact, migration safety, deployment feasibility and rollback/forward-fix plan are evidenced; release gates remain unverified until real checks pass.")
+    if gpci_advice.get("apply"):
+        risks.insert(0, "GPCI game product completeness: never force a universal feature checklist or ship a fake settings menu; decide applicability from genre/platform/dialogue/multiplayer/distribution, mark irrelevant features NOT_APPLICABLE, verify dependencies before settings, treat UI-only options as menu-only suspected until real behavior is verified, and never add online/account/monetization systems silently.")
+        acceptance.extend(gpci.acceptance_criteria())
     if gvei_advice.get("apply"):
         risks.insert(0, "GVEI game visuals: never upgrade the engine/renderer or rendering pipeline just because the user said 'better graphics'; distinguish visual quality, photorealism, naturalism, cinematic, stylization and detail density; inspect engine + references first; prefer smallest effective reversible lighting/material/composition/environment changes; never fabricate image analysis or claim visual validation without actual before/after output evidence.")
         acceptance.append("GVEI: visual intent is classified with non-goals (no automatic engine upgrade/photorealism); reference roles are preserved and composed without invented measurements; project Visual Bible is updated per project; engine-aware plan is cheap-first and marks high-impact approvals; validation requires real before/after output evidence and otherwise stays not_performed.")
@@ -342,6 +365,7 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         "csae": csae_advice,
         "cei": cei_advice,
         "gvei": gvei_advice,
+        "gpci": gpci_advice,
         "advanced_capabilities": advanced_capabilities(project, route["mode"]),
         "findings": [],
         "evidence": [],
@@ -382,6 +406,7 @@ def advanced_capabilities(project: Path, mode: str) -> dict[str, Any]:
         "client_self_service_admin": {"command": "neuroforge csae run --project <path> --request <request> --json", "policy": "domain-specific admin map, never a universal template; independence is measured by weighted customer operations"},
         "creative_experience": {"command": "neuroforge cei run --project <path> --request <request> --json", "policy": "typed theme tokens, seasonal/event experiences, static aesthetic baseline (no visual verification without browser), evidence-aware trends"},
         "game_visual_experience": {"command": "neuroforge gvei run --project <path> --request <request> --json", "policy": "understand game visual intent first; engine-aware cheap-first plans; no automatic engine upgrade; validation requires real before/after output evidence"},
+        "game_product_completeness": {"command": "neuroforge gpci run --project <path> --request <request> --json", "policy": "genre/platform-aware requirements (not a universal checklist); menu-only is never implemented; static is never verified; dependencies before settings"},
     }
 
 

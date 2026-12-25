@@ -2,12 +2,12 @@
 id: NF-MCP
 type: reference
 title: MCP tools
-description: The 32 tools exposed by neuroforge mcp over JSON-RPC stdio (14 legacy-compatible tools plus native DSI, PESM, AEAF, PXI, ERE, PEIG, graph and git + the seven advanced capabilities).
+description: The 33 tools exposed by neuroforge mcp over JSON-RPC stdio (14 legacy-compatible tools plus native DSI, PESM, AEAF, PXI, ERE, PEIG, graph and git + the seven advanced capabilities).
 tags: [mcp, tools]
 ---
 # MCP stdio tools
 
-`neuroforge mcp --project <path>` speaks newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`). The original 14 tool names and shapes remain compatible; v2-native tools extend them (`dsi`, `pesm`, `aeaf`, `pxi`, `ere`, `peig`, `csae`, `cei`, `gvei`, `graph`, `git`, `observe`, `trust`, `twin`, `knowledge`, `repro`, `arch`, `econ`):
+`neuroforge mcp --project <path>` speaks newline-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`). The original 14 tool names and shapes remain compatible; v2-native tools extend them (`dsi`, `pesm`, `aeaf`, `pxi`, `ere`, `peig`, `csae`, `cei`, `gvei`, `gpci`, `graph`, `git`, `observe`, `trust`, `twin`, `knowledge`, `repro`, `arch`, `econ`):
 
 | Tool | Backing |
 |---|---|
@@ -34,6 +34,7 @@ tags: [mcp, tools]
 | `csae` | Client Self-Service & Admin Experience: map/classify/config/roles/independence/verify (static, never universal template) |
 | `cei` | Creative Experience Intelligence: run/opportunities/themes/events/schedule/aesthetic/studio/assets/trends |
 | `gvei` | Game Visual & Experience Intelligence: intent/reference/bible/engines/gap/plan/validate |
+| `gpci` | Game Product Completeness: discover, feature matrix, dependencies, assess, evidence-gated verify |
 | `graph` | Causal graph build/status/blast cone + standalone `index.html` (auto-updates stale graphs) |
 | `git` | Local-only status, identity (read-only), log, checkpoint (existing identity), confirmation-gated restore with safety stash |
 | `observe` | Evidence ledger: evaluate/patterns/replay/report + decision/attempt/claim/record events |

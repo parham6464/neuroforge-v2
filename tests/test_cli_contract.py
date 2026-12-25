@@ -33,7 +33,7 @@ def test_version_and_map_and_context(tmp_path: Path) -> None:
     version = run_cli(["version"])
     assert version.returncode == 0 and "2.0.0-beta.1" in version.stdout.decode("utf-8")
     maps = json_cli(["map", "--json"], cwd=tmp_path)
-    assert len(maps["maps"]) == 23 and maps["maps"][0]["id"] == "NF-00"
+    assert len(maps["maps"]) == 24 and maps["maps"][0]["id"] == "NF-00"
     context = run_cli(["context", "یک گزارش امنیتی از پروژه بده", "--json"], cwd=tmp_path)
     assert context.returncode == 0
     payload = json.loads(context.stdout.decode("utf-8"))
@@ -206,8 +206,8 @@ def test_mcp_protocol_and_tool_calls(tmp_path: Path) -> None:
     by_id = {item["id"]: item for item in (json.loads(line) for line in completed.stdout.decode("utf-8").splitlines() if line.strip())}
     assert by_id[1]["result"]["serverInfo"] == {"name": "neuroforge", "version": "2.0.0-beta.1"}
     tools = by_id[2]["result"]["tools"]
-    assert len(tools) == 32
-    assert {"plan", "analyze", "impact", "verify", "inspect", "repair", "improve", "resume", "mission_status", "maturity", "memory_search", "record_decision", "tech_recommend", "research_latest", "dsi", "pesm", "aeaf", "pxi", "ere", "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei"} == {t["name"] for t in tools}
+    assert len(tools) == 33
+    assert {"plan", "analyze", "impact", "verify", "inspect", "repair", "improve", "resume", "mission_status", "maturity", "memory_search", "record_decision", "tech_recommend", "research_latest", "dsi", "pesm", "aeaf", "pxi", "ere", "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei", "gpci"} == {t["name"] for t in tools}
     assert json.loads(by_id[3]["result"]["content"][0]["text"])["overview"]["file_count"] >= 5
     assert json.loads(by_id[4]["result"]["content"][0]["text"])["mode"] == "debug"
     assert json.loads(by_id[5]["result"]["content"][0]["text"])["ok"] is True

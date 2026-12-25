@@ -23,6 +23,7 @@ from . import (
     economics,
     ere,
     gitops,
+    gpci,
     graph,
     gvei,
     knowledge,
@@ -72,7 +73,7 @@ IMPLEMENTED = {
     "benchmark-engineering", "self-guard", "benchmark-ai-first", "assist", "memory", "tech", "research",
     "sources", "capabilities", "agents", "mcp", "route", "context", "map", "guide", "business-analyze",
     "health", "security-audit", "dsi", "pesm", "aeaf", "pxi", "ere",
-    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei",
+    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei", "gpci",
 }
 
 
@@ -558,6 +559,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--bible-patch", default="", help="JSON object of Visual Bible fields to update")
     p.add_argument("--approved-by", default="")
     p.add_argument("--validation", default="", help="JSON object: {iteration, action, before, after, observations, target, verdict, notes, pixel_evidence}")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("gpci", help="Game Product Completeness Intelligence: discover game product context, genre/platform-aware feature matrix, dependencies, functional verification and GAME_PRODUCT_REQUIREMENTS artifact")
+    p.add_argument("action", nargs="?", choices=list(gpci.GPCI_MODES), default="run")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--genre", default="", help="Owner-confirmed genre override (e.g. action_adventure, puzzle, competitive_multiplayer)")
+    p.add_argument("--platforms", default="", help="Comma list: pc, console, mobile, web, handheld")
+    p.add_argument("--multiplayer", action=argparse.BooleanOptionalAction, default=None)
+    p.add_argument("--dialogue", action=argparse.BooleanOptionalAction, default=None)
+    p.add_argument("--voice", action=argparse.BooleanOptionalAction, default=None)
+    p.add_argument("--languages", default="", help="Comma list of language codes (fa, en, ar, ...)")
+    p.add_argument("--distribution", default="", help="Comma list (steam, ...)")
+    p.add_argument("--2d", dest="two_d", action=argparse.BooleanOptionalAction, default=None)
+    p.add_argument("--feature", default="", help="Feature id for verify mode")
+    p.add_argument("--evidence", default="", help="What was actually run/observed (functional verification)")
+    p.add_argument("--method", default="manual_evidence", choices=["engine_run", "integration_test", "manual_evidence", "screenshot", "test"])
+    p.add_argument("--passed", action="store_true", help="Verification passed (requires --evidence)")
+    p.add_argument("--notes", default="")
     p.add_argument("--out", "--output-dir", dest="out")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
@@ -1293,6 +1314,37 @@ def main(argv: list[str] | None = None) -> int:
                 human = f"GVEI {payload['engine']['engine_name']}: intent={payload['intent']['primary_dimension']} actions={len(payload['plan']['planned_actions'])} engine_upgrade={payload['plan']['engine_upgrade']['recommended']} visual_verification=not_performed artifacts={payload['artifacts']['directory']}"
             _emit(payload, as_json, human)
             if args.action == "validate" and payload.get("ok") is False:
+                code = 1
+        elif cmd == "gpci":
+            project = _require_project(args.project)
+            platforms = [x.strip() for x in str(args.platforms or "").split(",") if x.strip()]
+            languages = [x.strip() for x in str(args.languages or "").split(",") if x.strip()]
+            distribution = [x.strip() for x in str(args.distribution or "").split(",") if x.strip()]
+            payload = gpci.run_gpci(
+                project, args.request or "", mode=args.action, genre=args.genre or None,
+                platforms=platforms or None, multiplayer=args.multiplayer, has_dialogue=args.dialogue, has_voice=args.voice,
+                languages=languages or None, distribution=distribution or None, is_2d=args.two_d,
+                feature=args.feature or "", evidence=args.evidence or "", method=args.method, passed=bool(args.passed), notes=args.notes or "", output_dir=args.out,
+            )
+            if args.action == "discover":
+                human = f"GPCI discover: {payload['genre_label']} · platforms={', '.join(payload['platforms'])} · multiplayer={payload['multiplayer']} · dialogue={payload['has_dialogue']} voice={payload['has_voice']} · assumptions={len(payload.get('assumptions') or [])}"
+            elif args.action == "features":
+                human = f"GPCI features ({payload['genre_label']}): expected={', '.join(x['id'] for x in payload['expected_features'])} · profiles={len(payload.get('feature_profiles') or [])} (not a universal checklist)"
+            elif args.action == "dependencies":
+                human = f"GPCI dependencies: missing={', '.join(payload.get('missing_subsystems') or []) or 'none'} · gaps={len(payload.get('dependency_gaps') or [])}"
+            elif args.action == "verify":
+                human = f"GPCI verify: {payload.get('feature_id')} → {payload.get('functional_verification')}" + (f" — {payload.get('error')}" if payload.get("error") else "")
+            elif args.action == "assess":
+                c = payload["assessment"]["counts"]
+                human = f"GPCI assess: applicable={c['applicable']} verified={c['verified']} implemented_static={c['implemented_static']} partial={c['partial_or_menu_only']} missing={c['missing']} blocked={c['blocked']} n/a={c['not_applicable']} (no single percentage)"
+            elif args.action == "requirements":
+                c = payload["assessment"]["counts"]
+                human = f"GPCI requirements ({payload['context']['genre_label']}): features={c['total_features']} verified={c['verified']} menu-only/partial={c['partial_or_menu_only']} → {payload['artifacts']['requirements_md']}"
+            else:
+                c = payload["assessment"]["counts"]
+                human = f"GPCI {payload['context']['engine_name']} · {payload['context']['genre_label']}: applicable={c['applicable']} verified={c['verified']} partial/menu-only={c['partial_or_menu_only']} missing={c['missing']} blocked={c['blocked']} n/a={c['not_applicable']} artifacts={payload['artifacts']['directory']}"
+            _emit(payload, as_json, human)
+            if (args.action == "verify" and payload.get("ok") is False) or (args.action not in {"discover", "features", "dependencies", "assess"} and payload.get("ok") is False):
                 code = 1
         elif cmd == "review":
             project = _require_project(args.project)

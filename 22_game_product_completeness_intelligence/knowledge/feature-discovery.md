@@ -1,0 +1,8 @@
+# Game Feature Discovery & Genre-Platform Profiles
+GPCI identifies conventional, expected features for the specific product instead of one universal checklist.
+- Action Adventure: graphics/display, audio categories, subtitle controls, save/checkpoint, controller, camera settings, difficulty options where appropriate, tutorial/control guide, accessibility.
+- Competitive Multiplayer: network config, matchmaking, reconnect, input customization, performance visibility, communication settings, anti-cheat/fair-play options, privacy/account controls where online accounts exist.
+- Roguelike: run progression, meta-progression, run statistics, replayability UI, save behavior appropriate to design (classic save/load is design-dependent).
+- Platformer: remapping, camera settings where relevant, movement feedback, checkpoints, difficulty/assist, optional leaderboards/replays.
+- Simulation: save slots, photo mode, view distance, performance controls. Puzzle: minimal HUD, hints/assist optional, battery/perf on mobile. RPG: save slots, difficulty, camera/FOV, timings. Narrative: subtitles/speaker names, save slots, pause-speed where design permits. Strategy: difficulty, HUD controls, view/distance. Casual: lightweight onboarding, low friction, mobile perf.
+Applicability statuses: REQUIRED, STRONGLY_RECOMMENDED, OPTIONAL, PLATFORM_DEPENDENT, CONDITIONAL, NOT_APPLICABLE, NEEDS_USER_DECISION. Every recommendation carries: purpose, reason, priority, dependencies, verification criteria, platform limitations. Never turn a popular feature into a mandatory global standard; never impose PC settings on mobile/console or multiplayer features on single-player games.
