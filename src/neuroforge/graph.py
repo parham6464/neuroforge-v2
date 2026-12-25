@@ -169,9 +169,9 @@ def build_graph(project_path: str | Path, *, max_nodes: int = 300, scanned: dict
     for model in models:
         if model.get("file") in kept_set and model.get("name"):
             models_by_file[str(model["file"])].append(str(model["name"]))
-    threshold = max(2, int(sorted(indegree.values())[-3] if len(indegree) >= 3 else 0))
+    threshold = max(1, int(sorted(indegree.values())[-3] if len(indegree) >= 3 else 0))
     hot_ids = {f for f in kept if indegree.get(f, 0) >= threshold and indegree.get(f, 0) > 0}
-    hot_ids = set(sorted(hot_ids, key=lambda f: (-indegree.get(f, 0), f))[:12])
+    hot_ids = set(sorted(hot_ids, key=lambda f: (-indegree.get(f, 0), -outdegree.get(f, 0), f))[:12])
     nodes: list[dict[str, Any]] = []
     for f in kept:
         ext = _ext(f)
@@ -199,10 +199,12 @@ def build_graph(project_path: str | Path, *, max_nodes: int = 300, scanned: dict
     for cid, items in members.items():
         common = Counter("/".join(Path(i).parts[:2]) if len(Path(i).parts) > 2 else (Path(i).parts[0] if len(Path(i).parts) > 1 else ".") for i in items).most_common(1)
         community_labels[cid] = common[0][0] if common else f"group-{cid}"
+    hot_ranked = [f for f in sorted(kept, key=lambda f: (-indegree.get(f, 0), -outdegree.get(f, 0), f)) if indegree.get(f, 0) > 0][:10]
+    if not hot_ranked:
+        hot_ranked = [f for f in sorted(kept, key=lambda f: (-degree.get(f, 0), f))[:6] if degree.get(f, 0) > 0]
     hot_files = [
         {"path": f, "label": _label(f), "indegree": indegree.get(f, 0), "outdegree": outdegree.get(f, 0), "community": communities.get(f, 0), "hot": f in hot_ids}
-        for f in sorted(kept, key=lambda f: (-indegree.get(f, 0), -outdegree.get(f, 0), f))[:10]
-        if degree.get(f, 0) > 0
+        for f in hot_ranked
     ]
     god_nodes = [{"id": f, "label": _label(f), "degree": degree.get(f, 0), "indegree": indegree.get(f, 0)} for f in ranked[:6] if degree.get(f, 0) > 0]
     digest, stats = fingerprint(project, all_files)
@@ -599,7 +601,8 @@ h1{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:800;letter-spacing
   // deterministic initial layout: spiral by community
   nodes.forEach((n,i)=>{const a=i*2.399963; const r=22*Math.sqrt(i+1); n.x=W/2+Math.cos(a)*r*1.25; n.y=H/2+Math.sin(a)*r*0.82;});
   // force-directed layout (Fruchterman-Reingold style), deterministic
-  const area = W*H; const k = Math.sqrt(area/Math.max(1,nodes.length))*0.78;
+  const area = W*H; const k = Math.sqrt(area/Math.max(1,nodes.length))*(nodes.length<40?0.34:0.78);
+  const gravity = nodes.length<40?0.06:0.012;
   const iterations = nodes.length>160?70:140;
   for(let it=0; it<iterations; it++){
     const temp = (1-it/iterations)*28+1;
@@ -618,7 +621,7 @@ h1{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:800;letter-spacing
       a.vx+=(dx/d)*att; a.vy+=(dy/d)*att; b.vx-=(dx/d)*att; b.vy-=(dy/d)*att;
     }
     for(const n of nodes){
-      const cx=W/2, cy=H/2; n.vx+=(cx-n.x)*0.012; n.vy+=(cy-n.y)*0.012;
+      const cx=W/2, cy=H/2; n.vx+=(cx-n.x)*gravity; n.vy+=(cy-n.y)*gravity;
       const sp=Math.sqrt(n.vx*n.vx+n.vy*n.vy); const lim=Math.min(sp,temp);
       if(sp>0){n.x+=n.vx/sp*lim; n.y+=n.vy/sp*lim;}
       n.x=Math.max(34,Math.min(W-34,n.x)); n.y=Math.max(34,Math.min(H-34,n.y));
