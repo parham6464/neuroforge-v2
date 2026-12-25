@@ -1,0 +1,7 @@
+# Reference Intelligence (Roles, Observations, Confidence)
+A reference may be a concept art, game screenshot, environment/architecture photo, material sample, vegetation or lighting reference. Role matters more than the image as a whole.
+- Analyze by role: overall / lighting / architecture / material / vegetation / environment / character / animation / color_grading / composition.
+- Observable fields: lighting (direction, softness, intensity, indirect bounce), shadows (softness, contact, color), palette (temperature, contrast, saturation), materials (roughness, reflectivity, texture scale, imperfections, weathering), architecture (language, proportions, repetition), composition (focal point, depth layers, framing), atmosphere (fog, dust, humidity, light scattering), camera (height, lens, perspective), detail distribution, mood.
+- Multiple references: each contributes only its intended properties (lighting from A, architecture from B, materials from C); transfer_these vs keep_unchanged; report conflicts and pick by role priority.
+- Confidence: distinguish directly observed, reasonably inferred, and **cannot be inferred from an image** (exact shader params, engine settings, texture resolution, polygon counts, light intensity values).
+- Honesty: static runtime has no built-in vision. Without owner/host-AI observations the reference remains `needs_visual_analysis`; provide a host-AI vision extraction prompt template. Never fabricate pixel analysis or invent exact parameters. Public accessibility of an image is not a usage license.

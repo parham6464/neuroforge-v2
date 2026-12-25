@@ -14,6 +14,7 @@ from . import (
     dsi,
     ere,
     gitops,
+    gvei,
     knowledge,
     observability,
     peig,
@@ -176,6 +177,19 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
             insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] == "NF-06"), len(route["maps"]))
             route["maps"].insert(insert_at, extra_peig)
             route["matched_routes"].append({"signals": "PEIG product-experience/identity governance signal", "mode_hint": "any", "maps": ["NF-19"], "hits": peig_advice.get("triggers") or []})
+    gvei_advice = gvei.planner_advice(project, text, scanned=scanned)
+    if gvei_advice.get("apply") and not any(item["id"] == "NF-22" for item in route["maps"]):
+        extra_gvei = map_by_id("NF-22", root)
+        if extra_gvei:
+            insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] in {"NF-19", "NF-06"}), len(route["maps"]))
+            route["maps"].insert(insert_at, extra_gvei)
+            route["matched_routes"].append({"signals": "GVEI game visual intent signal", "mode_hint": "any", "maps": ["NF-22"], "hits": gvei_advice.get("triggers") or []})
+    if not gvei_advice.get("apply"):
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-22"]
+        for matched in route.get("matched_routes", []):
+            if "NF-22" in matched.get("maps", []):
+                matched["maps"] = [m for m in matched["maps"] if m != "NF-22"]
+        route["matched_routes"] = [m for m in route.get("matched_routes", []) if m.get("maps")]
     cei_advice = cei.planner_advice(project, text, scanned=scanned)
     if cei_advice.get("apply") and not any(item["id"] == "NF-21" for item in route["maps"]):
         extra_cei = map_by_id("NF-21", root)
@@ -206,6 +220,16 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         if any(item["id"] == "NF-20" for item in route["maps"]):
             idx = max(idx, next(index for index, item in enumerate(route["maps"]) if item["id"] == "NF-20") + 1)
         route["maps"].insert(idx, cei_map_obj)
+    # GVEI game visual engineering comes after CEI/CSAE and before PEIG/verification.
+    if any(item["id"] == "NF-22" for item in route["maps"]):
+        gvei_map_obj = next(item for item in route["maps"] if item["id"] == "NF-22")
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-22"]
+        anchor_id = "NF-19" if any(item["id"] == "NF-19" for item in route["maps"]) else "NF-06"
+        idx = next((index for index, item in enumerate(route["maps"]) if item["id"] == anchor_id), len(route["maps"]))
+        for prev in ("NF-20", "NF-21"):
+            if any(item["id"] == prev for item in route["maps"]):
+                idx = max(idx, next(index for index, item in enumerate(route["maps"]) if item["id"] == prev) + 1)
+        route["maps"].insert(idx, gvei_map_obj)
     # PEIG is a cross-stage governance route: keep it before ERE and the final verification gate.
     if any(item["id"] == "NF-19" for item in route["maps"]):
         peig_map_obj = next(item for item in route["maps"] if item["id"] == "NF-19")
@@ -253,6 +277,9 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
     if ere_advice.get("apply"):
         risks.insert(0, "ERE evolution risk: compare old/new contracts and migration operations, preserve legacy clients with adapters/Expand-Contract, verify backup/restore and rollback, and never execute production migrations/deployments without explicit approval.")
         acceptance.append("ERE: compatibility impact, migration safety, deployment feasibility and rollback/forward-fix plan are evidenced; release gates remain unverified until real checks pass.")
+    if gvei_advice.get("apply"):
+        risks.insert(0, "GVEI game visuals: never upgrade the engine/renderer or rendering pipeline just because the user said 'better graphics'; distinguish visual quality, photorealism, naturalism, cinematic, stylization and detail density; inspect engine + references first; prefer smallest effective reversible lighting/material/composition/environment changes; never fabricate image analysis or claim visual validation without actual before/after output evidence.")
+        acceptance.append("GVEI: visual intent is classified with non-goals (no automatic engine upgrade/photorealism); reference roles are preserved and composed without invented measurements; project Visual Bible is updated per project; engine-aware plan is cheap-first and marks high-impact approvals; validation requires real before/after output evidence and otherwise stays not_performed.")
     if cei_advice.get("apply"):
         risks.insert(0, "CEI creative experience: creativity must improve the product, not compromise usability, accessibility, reduced-motion, performance, security or brand identity; themes use typed design tokens only (no arbitrary CSS/JS), cultural events require owner opt-in and confirmed annual dates, expired events must fall back to the brand theme, trends need source evidence (never fabricate popularity), and visual verification requires real browser inspection.")
         acceptance.append("CEI: context-aware creative opportunities are value-classified with rationale; theme tokens pass contrast validation and reduced-motion rules; event windows/priority/conflicts/fallback are deterministic and tested; Creative Studio controls are defined for CSAE without duplicating admin/permissions; aesthetic findings are labeled static-only and trends with no evidence stay unverified.")
@@ -314,6 +341,7 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         "peig": peig_advice,
         "csae": csae_advice,
         "cei": cei_advice,
+        "gvei": gvei_advice,
         "advanced_capabilities": advanced_capabilities(project, route["mode"]),
         "findings": [],
         "evidence": [],
@@ -353,6 +381,7 @@ def advanced_capabilities(project: Path, mode: str) -> dict[str, Any]:
         "git_version_control": {"is_repo": git_st.get("is_repo"), "branch": git_st.get("branch"), "dirty": git_st.get("dirty"), "command": "neuroforge git status|checkpoint|restore --project <path> --json", "restore_requires_confirm": True},
         "client_self_service_admin": {"command": "neuroforge csae run --project <path> --request <request> --json", "policy": "domain-specific admin map, never a universal template; independence is measured by weighted customer operations"},
         "creative_experience": {"command": "neuroforge cei run --project <path> --request <request> --json", "policy": "typed theme tokens, seasonal/event experiences, static aesthetic baseline (no visual verification without browser), evidence-aware trends"},
+        "game_visual_experience": {"command": "neuroforge gvei run --project <path> --request <request> --json", "policy": "understand game visual intent first; engine-aware cheap-first plans; no automatic engine upgrade; validation requires real before/after output evidence"},
     }
 
 

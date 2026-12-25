@@ -24,6 +24,7 @@ from . import (
     ere,
     gitops,
     graph,
+    gvei,
     knowledge,
     observability,
     peig,
@@ -71,7 +72,7 @@ IMPLEMENTED = {
     "benchmark-engineering", "self-guard", "benchmark-ai-first", "assist", "memory", "tech", "research",
     "sources", "capabilities", "agents", "mcp", "route", "context", "map", "guide", "business-analyze",
     "health", "security-audit", "dsi", "pesm", "aeaf", "pxi", "ere",
-    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei",
+    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei",
 }
 
 
@@ -543,6 +544,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--events", default="", help="JSON file or raw JSON list of event definitions")
     p.add_argument("--trends", default="", help="JSON file or raw JSON list of trend items to evaluate")
     p.add_argument("--theme", default="", help="Theme id for the asset plan")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("gvei", help="Game Visual & Experience Intelligence: understand visual intent, structure references by role, maintain the project Visual Bible, engine-aware cheap-first visual plans, gap analysis and evidence-gated validation")
+    p.add_argument("action", nargs="?", choices=list(gvei.GVEI_MODES), default="run")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--references", default="", help="JSON file/string list of references [{role,label,image_path,observations:{...},transfer,keep_unchanged}]")
+    p.add_argument("--current", default="", help="JSON observations of current output (lighting, materials, architecture, environment, motion, ...)")
+    p.add_argument("--target", default="", help="JSON observations of desired output")
+    p.add_argument("--engine-change", action="store_true", help="Explicit owner request to consider engine/renderer change (still requires approval)")
+    p.add_argument("--bible-patch", default="", help="JSON object of Visual Bible fields to update")
+    p.add_argument("--approved-by", default="")
+    p.add_argument("--validation", default="", help="JSON object: {iteration, action, before, after, observations, target, verdict, notes, pixel_evidence}")
     p.add_argument("--out", "--output-dir", dest="out")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
@@ -1238,6 +1253,47 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 human = f"CEI {payload['profile']['product_category']}: opportunities={payload['opportunity_counts']} themes={len(payload['theme_presets'])} events={payload['events']} aesthetic={payload['aesthetic']['status']} visual_verification=not_performed artifacts={payload['artifacts']['directory']}"
             _emit(payload, as_json, human)
+        elif cmd == "gvei":
+            project = _require_project(args.project)
+
+            def _gvei_json(raw: str, kind: type) -> Any:
+                raw = str(raw or "").strip()
+                if not raw:
+                    return None
+                value = json.loads(Path(raw).read_text(encoding="utf-8")) if not raw.startswith(("[", "{")) else json.loads(raw)
+                if kind is list and not isinstance(value, list):
+                    raise ValueError("JSON input must be a list")
+                if kind is dict and not isinstance(value, dict):
+                    raise ValueError("JSON input must be an object")
+                return value
+
+            refs_data = _gvei_json(args.references, list)
+            current_data = _gvei_json(args.current, dict)
+            target_data = _gvei_json(args.target, dict)
+            bible_patch = _gvei_json(args.bible_patch, dict)
+            validation_data = _gvei_json(args.validation, dict)
+            payload = gvei.run_gvei(project, args.request or "", mode=args.action, references=refs_data, current=current_data, target=target_data, engine_change_requested=bool(args.engine_change), bible_patch=bible_patch, approved_by=args.approved_by or "", validation=validation_data, output_dir=args.out)
+            if args.action == "engines":
+                human = f"GVEI engine: {payload.get('engine_name')} ({payload.get('engine')}) {payload.get('version', '')} confidence={payload.get('confidence')}"
+            elif args.action == "intent":
+                human = f"GVEI intent: primary={payload.get('primary_dimension')} ambiguous={payload.get('ambiguous')} — {payload.get('understanding_simple')}"
+            elif args.action == "reference":
+                comp = payload.get("composed") or {}
+                human = f"GVEI references: {len(payload.get('references') or [])} · composed_fields={list((comp.get('composed') or {}).keys())} conflicts={len(comp.get('conflicts') or [])}"
+            elif args.action == "bible":
+                exists = payload.get("exists", bool(payload.get("bible")))
+                human = f"GVEI Visual Bible: updated={payload.get('changed')}" if payload.get("changed") else f"GVEI Visual Bible: exists={exists} path={payload.get('markdown_path') or (payload.get('artifacts') or {}).get('markdown')}"
+            elif args.action == "gap":
+                human = f"GVEI gap: {len(payload.get('gaps') or [])} gap(s) evidence={payload.get('evidence_status')} visual_verification={payload.get('visual_verification')}"
+            elif args.action == "plan":
+                human = f"GVEI plan: engine={payload['engine']['engine_name']} primary={payload['intent']['primary_dimension']} actions={len(payload.get('planned_actions') or [])} engine_upgrade={payload['engine_upgrade']['recommended']}"
+            elif args.action == "validate":
+                human = f"GVEI validation: {payload.get('verdict')} visual_verification={payload.get('visual_verification')}" + (f" — {payload.get('error')}" if payload.get("error") else "")
+            else:
+                human = f"GVEI {payload['engine']['engine_name']}: intent={payload['intent']['primary_dimension']} actions={len(payload['plan']['planned_actions'])} engine_upgrade={payload['plan']['engine_upgrade']['recommended']} visual_verification=not_performed artifacts={payload['artifacts']['directory']}"
+            _emit(payload, as_json, human)
+            if args.action == "validate" and payload.get("ok") is False:
+                code = 1
         elif cmd == "review":
             project = _require_project(args.project)
             diff_stat = _run_git(["diff", "--stat"], project)

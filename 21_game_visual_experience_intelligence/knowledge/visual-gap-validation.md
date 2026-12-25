@@ -1,0 +1,6 @@
+# Visual Gap Analysis & Validation Loop
+Loop: intent → inspect project/engine → references → target characteristics → current output evidence → gap → smallest changes → capture real output → compare → refine → record approved result.
+Gap dimensions (separate, no single fake score): lighting, shadows, materials, geometry/proportions, environmental naturalism, architecture believability, texture quality/detail distribution, composition, atmospheric depth, animation/motion, art-direction consistency, performance.
+For each gap: desired vs current, likely causes, targeted actions, engine hints, how to verify (same camera, FOV, time of day, post settings) and evidence status.
+Validation: `gvei validate` requires real before AND after output evidence (screenshots/frames or structured observations), verdict improved/partial/not_improved/worse, and records to `.neuroforge/gvei/validation-log.json`. Without evidence → ok=false / not_performed / unverified.
+Statements like "lighting improved but materials still look artificial" or "more detail but scale is wrong" are valuable partial verdicts. Code tests/shader compile success is not visual validation. Do not claim photorealism objectively from subjective comparison.

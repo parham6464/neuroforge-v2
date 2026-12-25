@@ -18,6 +18,7 @@ from . import (
     ere,
     gitops,
     graph,
+    gvei,
     knowledge,
     observability,
     peig,
@@ -161,6 +162,10 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "cei": {
         "description": "Creative Experience Intelligence: context-aware creative opportunities (context/value-classified), safe typed theme presets with WCAG contrast validation, seasonal/event/campaign definitions with deterministic scheduling/conflict/fallback, CSAE Creative Studio blueprint, static aesthetic audit (never visual verification without browser), evidence-aware trend evaluation and asset/licensing plan.",
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(cei.CEI_MODES)}, "request": {"type": "string"}, "now": {"type": "string"}, "events": {"type": "array", "items": {"type": "object"}}, "trends": {"type": "array", "items": {"type": "object"}}, "theme_id": {"type": "string"}, "output_dir": {"type": "string"}}},
+    },
+    "gvei": {
+        "description": "Game Visual & Experience Intelligence: classify visual intent (quality/photorealism/naturalism/cinematic/stylization/detail/performance), structure references by role without fabricating image analysis, maintain a per-project Visual Bible, detect engine (Godot/Unreal/Unity), produce cheap-first engine-aware visual plans and gap analysis, and gate validation on real before/after output evidence.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(gvei.GVEI_MODES)}, "request": {"type": "string"}, "references": {"type": "array", "items": {"type": "object"}}, "current": {"type": "object"}, "target": {"type": "object"}, "engine_change_requested": {"type": "boolean"}, "bible_patch": {"type": "object"}, "approved_by": {"type": "string"}, "validation": {"type": "object"}, "output_dir": {"type": "string"}}},
     },
 }
 
@@ -426,6 +431,8 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         return csae.run_csae(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), change=str(args.get("change") or ""), output_dir=args.get("output_dir"))
     if name == "cei":
         return cei.run_cei(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), now_iso=str(args.get("now") or ""), events=args.get("events") if isinstance(args.get("events"), list) else None, trends=args.get("trends") if isinstance(args.get("trends"), list) else None, theme_id=str(args.get("theme_id") or ""), output_dir=args.get("output_dir"))
+    if name == "gvei":
+        return gvei.run_gvei(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), references=args.get("references") if isinstance(args.get("references"), list) else None, current=args.get("current") if isinstance(args.get("current"), dict) else None, target=args.get("target") if isinstance(args.get("target"), dict) else None, engine_change_requested=bool(args.get("engine_change_requested") or args.get("engine_change")), bible_patch=args.get("bible_patch") if isinstance(args.get("bible_patch"), dict) else None, approved_by=str(args.get("approved_by") or ""), validation=args.get("validation") if isinstance(args.get("validation"), dict) else None, output_dir=args.get("output_dir"))
     if name == "inspect":
         return build_plan(project, str(args.get("request") or "Inspect this project."), "report", command="inspect")
     if name == "repair":

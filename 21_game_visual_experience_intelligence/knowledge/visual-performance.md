@@ -1,0 +1,5 @@
+# Visual Performance Intelligence
+Visual improvements must respect real hardware/platform budgets (from Visual Bible: target platforms, target FPS, memory).
+Measure baseline and after: frame time (GPU/CPU), draw calls, texture memory, triangles, shader complexity, lighting cost, overdraw, streaming/LOD behaviour, load times. Prioritize measured bottlenecks, not guesses.
+Cheap-first order: exposure/tonemap/lighting direction, fog/atmosphere, color grading, material parameter variation, roughness/normal/dirt maps, placement variation, LOD/visibility ranges, occlusion/culling, texture compression/streaming, then heavier features (dynamic GI, ray tracing, high-density foliage, post effects) only with evidence and approval.
+Offer alternatives when an effect is too expensive (e.g. baked/probe GI instead of real-time GI on mobile; limited dynamic lights + fake bounce; imposter/billboard distant foliage; resolution scaling; reduced shadow distance). Never silently sacrifice intended appearance: explain trade-offs and let owner approve. Express performance in ranges with evidence, not fabricated precision.
