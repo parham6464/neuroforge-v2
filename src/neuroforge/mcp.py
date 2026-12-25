@@ -25,6 +25,7 @@ from . import (
     peig,
     pesm,
     pxi,
+    qep,
     repro,
     trust,
     twin,
@@ -171,6 +172,10 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "gpci": {
         "description": "Game Product Completeness Intelligence: discover game product context from request+repo, build a genre/platform/dialogue/multiplayer-aware feature matrix (REQUIRED/STRONGLY_RECOMMENDED/OPTIONAL/CONDITIONAL/NOT_APPLICABLE/NEEDS_USER_DECISION), detect dependencies before settings, distinguish static implementation from functional verification, record evidence-gated verification, and write GAME_PRODUCT_REQUIREMENTS artifact. Never calls a menu option implemented or verified without evidence.",
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(gpci.GPCI_MODES)}, "request": {"type": "string"}, "genre": {"type": "string"}, "platforms": {"type": "array", "items": {"type": "string"}}, "multiplayer": {"type": "boolean"}, "has_dialogue": {"type": "boolean"}, "has_voice": {"type": "boolean"}, "languages": {"type": "array", "items": {"type": "string"}}, "distribution": {"type": "array", "items": {"type": "string"}}, "is_2d": {"type": "boolean"}, "feature": {"type": "string"}, "evidence": {"type": "string"}, "method": {"type": "string"}, "passed": {"type": "boolean"}, "notes": {"type": "string"}, "output_dir": {"type": "string"}}},
+    },
+    "qep": {
+        "description": "Quality Equivalence Principle (cross-cutting policy, not a domain): workload-invariant per-task quality contracts (same task => same contract/fingerprint regardless of task count), dependency/conflict-aware batching with capacity pausing, evidence-based completion states (IMPLEMENTED != VERIFIED; VERIFIED requires evidence + passing checks + verified dependencies), drift detection, context handoff/resume and multi-agent integration review.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(qep.QEP_MODES)}, "request": {"type": "string"}, "tasks": {"type": "array", "items": {"type": ["string", "object"]}}, "capacity": {"type": "integer"}, "task": {"type": "string"}, "acceptance": {"type": "array", "items": {"type": "string"}}, "files": {"type": "array", "items": {"type": "string"}}, "risk": {"type": "string"}, "complexity": {"type": "string"}, "task_type": {"type": "string"}, "agent": {"type": "string"}, "role": {"type": "string"}, "task_id": {"type": "string"}, "state": {"type": "string"}, "evidence": {"type": ["array", "string"], "items": {"type": "string"}}, "checks": {"type": "object"}, "note": {"type": "string"}, "blockers": {"type": "array", "items": {"type": "string"}}, "signals": {"type": "object"}, "update_baseline": {"type": "boolean"}, "objective": {"type": "string"}, "decisions": {"type": "array", "items": {"type": "string"}}, "discoveries": {"type": "array", "items": {"type": "string"}}, "open_questions": {"type": "array", "items": {"type": "string"}}, "files_touched": {"type": "array", "items": {"type": "string"}}, "outputs": {"type": "array", "items": {"type": "object"}}, "apply": {"type": "boolean"}}},
     },
 }
 
@@ -436,6 +441,33 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         return csae.run_csae(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), change=str(args.get("change") or ""), output_dir=args.get("output_dir"))
     if name == "cei":
         return cei.run_cei(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), now_iso=str(args.get("now") or ""), events=args.get("events") if isinstance(args.get("events"), list) else None, trends=args.get("trends") if isinstance(args.get("trends"), list) else None, theme_id=str(args.get("theme_id") or ""), output_dir=args.get("output_dir"))
+    if name == "qep":
+        qep_action = str(args.get("action") or "principle")
+        if qep_action == "principle":
+            return {"ok": True, "domain": "QEP", "principle": qep.QEP_PRINCIPLE, "principle_en": qep.QEP_PRINCIPLE_EN, "workload_invariant": True, "completion_states": qep.COMPLETION_STATES, "states_meaning": qep.STATE_MEANING, "note": "QEP is a cross-cutting policy, not a domain; applies to every task and plan."}
+        if qep_action == "contract":
+            return {"ok": True, "domain": "QEP", **qep.quality_contract(str(args.get("task") or args.get("request") or ""), acceptance=args.get("acceptance") if isinstance(args.get("acceptance"), list) else None, files=args.get("files") if isinstance(args.get("files"), list) else None, risk=args.get("risk"), complexity=args.get("complexity"), task_type=args.get("task_type"))}
+        if qep_action == "delegate":
+            return qep.delegation_contract(str(args.get("task") or args.get("request") or ""), agent=str(args.get("agent") or ""), role=str(args.get("role") or ""), scope_files=args.get("files") if isinstance(args.get("files"), list) else None, acceptance=args.get("acceptance") if isinstance(args.get("acceptance"), list) else None, risk=args.get("risk"), complexity=args.get("complexity"))
+        tasks_arg = args.get("tasks") if isinstance(args.get("tasks"), list) else (args["tasks"].get("tasks") if isinstance(args.get("tasks"), dict) and isinstance(args["tasks"].get("tasks"), list) else [])
+        if qep_action == "plan":
+            return qep.plan_workload(tasks_arg, capacity=args.get("capacity", 2))
+        if qep_action == "start":
+            return qep.start_execution(project, tasks_arg, capacity=args.get("capacity", 2), request=str(args.get("request") or args.get("objective") or ""))
+        if qep_action == "update":
+            ev = args.get("evidence")
+            return qep.update_task(project, str(args.get("task_id") or ""), str(args.get("state") or ""), evidence=ev, checks=args.get("checks") if isinstance(args.get("checks"), dict) else None, note=str(args.get("note") or ""), agent=str(args.get("agent") or ""), blockers=args.get("blockers") if isinstance(args.get("blockers"), list) else None)
+        if qep_action == "status":
+            return qep.execution_status(project)
+        if qep_action == "drift":
+            return qep.assess_drift(project, args.get("signals") if isinstance(args.get("signals"), dict) else None, update_baseline=bool(args.get("update_baseline")))
+        if qep_action == "handoff":
+            return qep.create_handoff(project, objective=str(args.get("objective") or args.get("request") or ""), decisions=args.get("decisions") if isinstance(args.get("decisions"), list) else None, discoveries=args.get("discoveries") if isinstance(args.get("discoveries"), list) else None, open_questions=args.get("open_questions") if isinstance(args.get("open_questions"), list) else None, blockers=args.get("blockers") if isinstance(args.get("blockers"), list) else None, files_touched=args.get("files_touched") if isinstance(args.get("files_touched"), list) else None)
+        if qep_action == "resume":
+            return qep.resume_from_handoff(project)
+        if qep_action == "review":
+            return qep.review_agent_outputs(project, args.get("outputs") if isinstance(args.get("outputs"), list) else [], apply=bool(args.get("apply", True)))
+        return qep.qep_report(project)
     if name == "gpci":
         return gpci.run_gpci(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), genre=args.get("genre"), platforms=args.get("platforms") if isinstance(args.get("platforms"), list) else None, multiplayer=args.get("multiplayer") if isinstance(args.get("multiplayer"), bool) else None, has_dialogue=args.get("has_dialogue") if isinstance(args.get("has_dialogue"), bool) else None, has_voice=args.get("has_voice") if isinstance(args.get("has_voice"), bool) else None, languages=args.get("languages") if isinstance(args.get("languages"), list) else None, distribution=args.get("distribution") if isinstance(args.get("distribution"), list) else None, is_2d=args.get("is_2d") if isinstance(args.get("is_2d"), bool) else None, feature=str(args.get("feature") or ""), evidence=str(args.get("evidence") or ""), method=str(args.get("method") or "manual_evidence"), passed=bool(args.get("passed")), notes=str(args.get("notes") or ""), output_dir=args.get("output_dir"))
     if name == "gvei":

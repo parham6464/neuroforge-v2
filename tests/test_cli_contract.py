@@ -206,8 +206,8 @@ def test_mcp_protocol_and_tool_calls(tmp_path: Path) -> None:
     by_id = {item["id"]: item for item in (json.loads(line) for line in completed.stdout.decode("utf-8").splitlines() if line.strip())}
     assert by_id[1]["result"]["serverInfo"] == {"name": "neuroforge", "version": "2.0.0-beta.1"}
     tools = by_id[2]["result"]["tools"]
-    assert len(tools) == 33
-    assert {"plan", "analyze", "impact", "verify", "inspect", "repair", "improve", "resume", "mission_status", "maturity", "memory_search", "record_decision", "tech_recommend", "research_latest", "dsi", "pesm", "aeaf", "pxi", "ere", "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei", "gpci"} == {t["name"] for t in tools}
+    assert len(tools) == 34
+    assert {"plan", "analyze", "impact", "verify", "inspect", "repair", "improve", "resume", "mission_status", "maturity", "memory_search", "record_decision", "tech_recommend", "research_latest", "dsi", "pesm", "aeaf", "pxi", "ere", "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei", "gpci", "qep"} == {t["name"] for t in tools}
     assert json.loads(by_id[3]["result"]["content"][0]["text"])["overview"]["file_count"] >= 5
     assert json.loads(by_id[4]["result"]["content"][0]["text"])["mode"] == "debug"
     assert json.loads(by_id[5]["result"]["content"][0]["text"])["ok"] is True

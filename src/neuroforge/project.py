@@ -198,5 +198,6 @@ def capabilities_payload() -> dict[str, Any]:
         {"command": "cei", "mcp_tool": "cei", "status": "runtime", "home": "20_creative_experience_intelligence/CONTEXT.md"},
         {"command": "gvei", "mcp_tool": "gvei", "status": "runtime", "home": "21_game_visual_experience_intelligence/CONTEXT.md"},
         {"command": "gpci", "mcp_tool": "gpci", "status": "runtime", "home": "22_game_product_completeness_intelligence/CONTEXT.md"},
+        {"command": "qep", "mcp_tool": "qep", "status": "runtime", "home": "12_capabilities/quality-equivalence-principle.md"},
     ]
     return {"ok": True, "engine_version": __version__, "command_count": len(rows), "commands": rows, "native_commands": native}

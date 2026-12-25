@@ -21,7 +21,7 @@ def test_tools_execute_from_cold_shell() -> None:
     payload = json.loads(validation.stdout)
     assert payload["ok"] is True and payload["errors"] == []
     assert payload["checks"]["maps"] == 24
-    assert payload["checks"]["mcp_tools"] == 33
+    assert payload["checks"]["mcp_tools"] == 34
     assert payload["checks"]["legacy_commands"] == 52
     assert payload["checks"]["domain_packs"] == 10
     assert payload["checks"]["corpus_cards"] == 11

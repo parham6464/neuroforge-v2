@@ -31,6 +31,7 @@ from . import (
     peig,
     pesm,
     pxi,
+    qep,
     repro,
     trust,
     twin,
@@ -73,7 +74,7 @@ IMPLEMENTED = {
     "benchmark-engineering", "self-guard", "benchmark-ai-first", "assist", "memory", "tech", "research",
     "sources", "capabilities", "agents", "mcp", "route", "context", "map", "guide", "business-analyze",
     "health", "security-audit", "dsi", "pesm", "aeaf", "pxi", "ere",
-    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei", "gpci",
+    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei", "gpci", "qep",
 }
 
 
@@ -580,6 +581,37 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--passed", action="store_true", help="Verification passed (requires --evidence)")
     p.add_argument("--notes", default="")
     p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("qep", help="Quality Equivalence Principle (cross-cutting policy): workload-invariant task quality contracts, dependency/conflict-aware batching, evidence-based completion states, drift detection, context handoff/resume and multi-agent integration review")
+    p.add_argument("action", nargs="?", choices=list(qep.QEP_MODES), default="principle")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--tasks", default="", help="JSON file/string list of tasks (strings or {id,title,files,depends_on,acceptance,risk,complexity,type}) or {\"tasks\": [...]}")
+    p.add_argument("--capacity", type=int, default=2, help="Max concurrent tasks (capacity limits scheduling only; never lowers quality; <1 pauses safely)")
+    p.add_argument("--task", default="", help="Task text for contract/delegate")
+    p.add_argument("--acceptance", default="", help="JSON list of acceptance criteria")
+    p.add_argument("--files", default="", help="JSON list of files in task scope")
+    p.add_argument("--risk", default="", choices=["", "low", "medium", "high"])
+    p.add_argument("--complexity", default="", choices=["", "low", "medium", "high"])
+    p.add_argument("--type", dest="task_type", default="", choices=[""] + list(qep.TASK_TYPES))
+    p.add_argument("--agent", default="")
+    p.add_argument("--role", default="")
+    p.add_argument("--task-id", default="")
+    p.add_argument("--state", default="")
+    p.add_argument("--evidence", action="append", default=None, help="Repeatable evidence string")
+    p.add_argument("--checks", default="", help="JSON object of acceptance checks {name: bool}")
+    p.add_argument("--note", default="")
+    p.add_argument("--blockers", default="", help="JSON list of blockers")
+    p.add_argument("--signals", default="", help="JSON object of drift signals (skipped_tests, failed_tests, placeholders, unresolved_assumptions, ...)")
+    p.add_argument("--update-baseline", action="store_true")
+    p.add_argument("--objective", default="")
+    p.add_argument("--decisions", default="")
+    p.add_argument("--discoveries", default="")
+    p.add_argument("--open-questions", default="")
+    p.add_argument("--files-touched", default="")
+    p.add_argument("--outputs", default="", help="JSON list of agent outputs {task_id, agent, claimed_state, changed_files, evidence, checks, notes}")
+    p.add_argument("--no-apply", action="store_true")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
     p = sub.add_parser("review", help="Read-only diff review checklist")
@@ -1346,6 +1378,97 @@ def main(argv: list[str] | None = None) -> int:
             _emit(payload, as_json, human)
             if (args.action == "verify" and payload.get("ok") is False) or (args.action not in {"discover", "features", "dependencies", "assess"} and payload.get("ok") is False):
                 code = 1
+        elif cmd == "qep":
+            def _qep_json(raw: str, kind: type) -> Any:
+                raw = str(raw or "").strip()
+                if not raw:
+                    return None
+                value = json.loads(Path(raw).read_text(encoding="utf-8")) if not raw.startswith(("[", "{")) else json.loads(raw)
+                if kind is list and not isinstance(value, list):
+                    raise ValueError("JSON input must be a list")
+                if kind is dict and not isinstance(value, dict):
+                    raise ValueError("JSON input must be an object")
+                return value
+
+            def _qep_tasks(raw: str) -> list[Any]:
+                data = _qep_json(raw, (list, dict))
+                if data is None:
+                    return []
+                if isinstance(data, dict) and isinstance(data.get("tasks"), list):
+                    return data["tasks"]
+                return data if isinstance(data, list) else []
+
+            try:
+                tasks_data = _qep_tasks(args.tasks)
+                acceptance = _qep_json(args.acceptance, list)
+                files = _qep_json(args.files, list)
+                checks = _qep_json(args.checks, dict)
+                blockers = _qep_json(args.blockers, list)
+                signals = _qep_json(args.signals, dict)
+                decisions = _qep_json(args.decisions, list)
+                discoveries = _qep_json(args.discoveries, list)
+                open_questions = _qep_json(args.open_questions, list)
+                files_touched = _qep_json(args.files_touched, list)
+                outputs = _qep_json(args.outputs, list)
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                _emit({"ok": False, "domain": "QEP", "error": f"invalid_json_input: {exc}"}, as_json, f"QEP error: invalid JSON input: {exc}")
+                code = 1
+            else:
+                action = args.action
+                if action == "principle":
+                    payload = {"ok": True, "domain": "QEP", "principle": qep.QEP_PRINCIPLE, "principle_en": qep.QEP_PRINCIPLE_EN, "workload_invariant": True, "completion_states": qep.COMPLETION_STATES, "states_meaning": qep.STATE_MEANING, "note": "QEP is a cross-cutting policy, not a domain. It applies to every task and plan."}
+                    human = "QEP: " + qep.QEP_PRINCIPLE
+                elif action == "contract":
+                    payload = {"ok": True, "domain": "QEP", **qep.quality_contract(args.task or args.request, acceptance=acceptance, files=files, risk=args.risk or None, complexity=args.complexity or None, task_type=args.task_type or None)}
+                    human = f"QEP contract {payload['contract_id']}: {payload['task_type']} · risk={payload['risk']} · complexity={payload['complexity']} · dims={payload['quality_dimensions']} · n/a={payload['not_applicable_dimensions']}"
+                elif action == "delegate":
+                    payload = qep.delegation_contract(args.task or args.request, agent=args.agent, role=args.role, scope_files=files, acceptance=acceptance, risk=args.risk or None, complexity=args.complexity or None)
+                    human = f"QEP delegation → {payload['delegate_to']} ({payload['role']}): contract={payload['quality_contract']['contract_id']} risk={payload['quality_contract']['risk']}"
+                elif action == "plan":
+                    payload = qep.plan_workload(tasks_data, capacity=args.capacity)
+                    human = f"QEP plan: tasks={payload.get('task_count')} batches={len(payload.get('batches') or [])} capacity={payload.get('capacity')} paused={payload.get('paused')} cycles={len(payload.get('cycles') or [])} errors={len(payload.get('dependency_errors') or [])}"
+                elif action == "start":
+                    payload = qep.start_execution(args.project, tasks_data, capacity=args.capacity, request=args.request or args.objective)
+                    human = f"QEP start: execution={payload.get('execution_id')} tasks={payload.get('summary', {}).get('total')} paused={payload.get('paused')}"
+                elif action == "update":
+                    payload = qep.update_task(args.project, args.task_id, args.state, evidence=(args.evidence or []), checks=checks, note=args.note, agent=args.agent, blockers=blockers)
+                    human = (f"QEP update: {payload.get('task_id')} → {payload.get('state')}" + (f" ERROR: {payload.get('error')}" if payload.get("error") else "")) if payload.get("task_id") else f"QEP update error: {payload.get('error')}"
+                elif action == "status":
+                    payload = qep.execution_status(args.project)
+                    s = payload.get("summary") or {}
+                    human = f"QEP status: verified={s.get('verified')}/{s.get('total')} unverified/partial={len(s.get('unverified_or_partial') or [])} blocked={len(s.get('blocked') or [])} all_verified={s.get('all_tasks_verified')}" if payload.get("ok") else f"QEP status error: {payload.get('error')}"
+                elif action == "drift":
+                    payload = qep.assess_drift(args.project, signals, update_baseline=bool(args.update_baseline))
+                    human = f"QEP drift: level={payload.get('level')} detected={payload.get('drift_detected')} indicators={', '.join(i['id'] for i in payload.get('indicators') or []) or 'none'}"
+                elif action == "handoff":
+                    payload = qep.create_handoff(args.project, objective=args.objective or args.request, decisions=decisions, discoveries=discoveries, open_questions=open_questions, blockers=blockers, files_touched=files_touched)
+                    human = f"QEP handoff saved: tasks={len(payload.get('handoff', {}).get('tasks') or [])} incomplete={len(payload.get('handoff', {}).get('incomplete_tasks') or [])} → {(payload.get('artifacts') or {}).get('markdown')}"
+                elif action == "resume":
+                    payload = qep.resume_from_handoff(args.project)
+                    human = (f"QEP resume: objective='{payload.get('objective')}' incomplete={payload.get('incomplete_tasks')} reverify_required={payload.get('reverify_required')} downgraded={len(payload.get('downgraded') or [])}" if payload.get("ok") else f"QEP resume error: {payload.get('error')}")
+                elif action == "review":
+                    payload = qep.review_agent_outputs(args.project, outputs or [], apply=not args.no_apply)
+                    human = f"QEP review: passed={payload.get('review_passed')} integrated={payload.get('integrated')} rejected={len(payload.get('rejected') or [])} conflicts={len(payload.get('conflicts') or [])} duplicates={len(payload.get('duplicates') or [])}"
+                else:
+                    payload = qep.qep_report(args.project)
+                    s = (payload.get("execution") or {}).get("summary") or {}
+                    human = f"QEP report: verified={s.get('verified', 0)}/{s.get('total', 0)} drift={payload.get('drift', {}).get('level')} handoff={payload.get('handoff_exists')}"
+                _emit(payload, as_json, human)
+                failed = payload.get("ok") is False
+                if action == "review" and payload.get("review_passed") is False:
+                    failed = True
+                if action == "update" and payload.get("ok") is False:
+                    failed = True
+                if action == "resume" and payload.get("ok") is False:
+                    failed = True
+                if action == "start" and payload.get("ok") is False:
+                    failed = True
+                if action == "plan" and payload.get("ok") is False:
+                    failed = True
+                if action in {"status"} and payload.get("ok") is False:
+                    failed = True
+                if failed:
+                    code = 1
         elif cmd == "review":
             project = _require_project(args.project)
             diff_stat = _run_git(["diff", "--stat"], project)

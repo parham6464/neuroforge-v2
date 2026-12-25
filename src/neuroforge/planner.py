@@ -21,6 +21,7 @@ from . import (
     peig,
     pesm,
     pxi,
+    qep,
     trust,
     twin,
 )
@@ -291,7 +292,11 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
     for index, step in enumerate(steps, start=1):
         step["order"] = index
     acceptance = _acceptance(route["mode"])
+    qep_advice = qep.planner_advice(project, text)
+    qep_contract = qep.quality_contract(text)
+    acceptance.append("QEP: the task's quality contract/fingerprint is computed only from its type/risk/complexity/acceptance (not workload size); large workloads are batched with per-task identity, dependency ordering and checkpoints; completion is evidence-based (IMPLEMENTED ≠ VERIFIED; partial/blocked stay visible); drift indicators are checked; context handoffs preserve objective/decisions/evidence and previous claims are re-verified.")
     risks = _risks(route["mode"], route, domain_result["domains"])
+    risks.insert(0, "QEP (always): quality must be workload-invariant — the same task gets the same contract, acceptance criteria and verification depth whether there is 1 task or 1000; workload only changes scheduling/batching. Never silently skip investigation/tests/security/regression, combine unrelated tasks, or claim IMPLEMENTED/PARTIAL work as VERIFIED. If capacity is exhausted, pause/reduce concurrency or narrow scope explicitly — never lower quality; record evidence before VERIFIED.")
     if aeaf_advice.get("fixation_detected"):
         risks.insert(0, "AEAF fixation detected: do not repeat the same strategy family; run independent reasoning/reset and record evidence for the next strategy.")
     if ere_advice.get("apply"):
@@ -319,6 +324,7 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         "steps": steps,
         "affected_files": _candidate_files(text),
         "acceptance_criteria": acceptance,
+        "quality_contract": qep_contract,
         "risks": risks,
         "rollback": "Keep the change isolated and revert it if a required check fails; never widen scope to hide a failure.",
         "open_questions": [item["title"] for item in requirements if item["category"] == "essential" and item["coverage"] == "missing"][:3],
@@ -366,6 +372,7 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         "cei": cei_advice,
         "gvei": gvei_advice,
         "gpci": gpci_advice,
+        "qep": qep_advice,
         "advanced_capabilities": advanced_capabilities(project, route["mode"]),
         "findings": [],
         "evidence": [],
@@ -407,6 +414,7 @@ def advanced_capabilities(project: Path, mode: str) -> dict[str, Any]:
         "creative_experience": {"command": "neuroforge cei run --project <path> --request <request> --json", "policy": "typed theme tokens, seasonal/event experiences, static aesthetic baseline (no visual verification without browser), evidence-aware trends"},
         "game_visual_experience": {"command": "neuroforge gvei run --project <path> --request <request> --json", "policy": "understand game visual intent first; engine-aware cheap-first plans; no automatic engine upgrade; validation requires real before/after output evidence"},
         "game_product_completeness": {"command": "neuroforge gpci run --project <path> --request <request> --json", "policy": "genre/platform-aware requirements (not a universal checklist); menu-only is never implemented; static is never verified; dependencies before settings"},
+        "quality_equivalence_principle": {"command": "neuroforge qep status --project <path> --json", "policy": "workload-invariant quality contracts; batching changes scheduling only; evidence-based completion; no hidden quality compression; QEP is a cross-cutting policy, not a domain"},
     }
 
 
