@@ -194,5 +194,7 @@ def capabilities_payload() -> dict[str, Any]:
         {"command": "repro", "mcp_tool": "repro", "status": "runtime", "home": "11_operations/CONTEXT.md"},
         {"command": "arch", "mcp_tool": "arch", "status": "runtime", "home": "05_implementation/CONTEXT.md"},
         {"command": "econ", "mcp_tool": "econ", "status": "runtime", "home": "11_operations/CONTEXT.md"},
+        {"command": "csae", "mcp_tool": "csae", "status": "runtime", "home": "19_client_self_service_admin_experience/CONTEXT.md"},
+        {"command": "cei", "mcp_tool": "cei", "status": "runtime", "home": "20_creative_experience_intelligence/CONTEXT.md"},
     ]
     return {"ok": True, "engine_version": __version__, "command_count": len(rows), "commands": rows, "native_commands": native}

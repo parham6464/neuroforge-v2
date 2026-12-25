@@ -9,6 +9,8 @@ from . import (
     IDENTITY,
     __version__,
     aeaf,
+    cei,
+    csae,
     dsi,
     ere,
     gitops,
@@ -174,6 +176,36 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
             insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] == "NF-06"), len(route["maps"]))
             route["maps"].insert(insert_at, extra_peig)
             route["matched_routes"].append({"signals": "PEIG product-experience/identity governance signal", "mode_hint": "any", "maps": ["NF-19"], "hits": peig_advice.get("triggers") or []})
+    cei_advice = cei.planner_advice(project, text, scanned=scanned)
+    if cei_advice.get("apply") and not any(item["id"] == "NF-21" for item in route["maps"]):
+        extra_cei = map_by_id("NF-21", root)
+        if extra_cei:
+            insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] in {"NF-19", "NF-06"}), len(route["maps"]))
+            route["maps"].insert(insert_at, extra_cei)
+            route["matched_routes"].append({"signals": "CEI creative experience signal", "mode_hint": "any", "maps": ["NF-21"], "hits": cei_advice.get("triggers") or []})
+    csae_advice = csae.planner_advice(project, text, scanned=scanned)
+    if csae_advice.get("apply") and not any(item["id"] == "NF-20" for item in route["maps"]):
+        extra_csae = map_by_id("NF-20", root)
+        if extra_csae:
+            insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] in {"NF-19", "NF-06"}), len(route["maps"]))
+            route["maps"].insert(insert_at, extra_csae)
+            route["matched_routes"].append({"signals": "CSAE client self-service / admin experience signal", "mode_hint": "any", "maps": ["NF-20"], "hits": csae_advice.get("triggers") or []})
+    # CSAE is a design-time product architecture route: keep it before PEIG/ERE/verification.
+    if any(item["id"] == "NF-20" for item in route["maps"]):
+        csae_map_obj = next(item for item in route["maps"] if item["id"] == "NF-20")
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-20"]
+        anchor_id = "NF-19" if any(item["id"] == "NF-19" for item in route["maps"]) else "NF-06"
+        idx = next((index for index, item in enumerate(route["maps"]) if item["id"] == anchor_id), len(route["maps"]))
+        route["maps"].insert(idx, csae_map_obj)
+    # CEI creative experience design comes after CSAE (admin architecture) and before PEIG/verification.
+    if any(item["id"] == "NF-21" for item in route["maps"]):
+        cei_map_obj = next(item for item in route["maps"] if item["id"] == "NF-21")
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-21"]
+        anchor_id = "NF-19" if any(item["id"] == "NF-19" for item in route["maps"]) else "NF-06"
+        idx = next((index for index, item in enumerate(route["maps"]) if item["id"] == anchor_id), len(route["maps"]))
+        if any(item["id"] == "NF-20" for item in route["maps"]):
+            idx = max(idx, next(index for index, item in enumerate(route["maps"]) if item["id"] == "NF-20") + 1)
+        route["maps"].insert(idx, cei_map_obj)
     # PEIG is a cross-stage governance route: keep it before ERE and the final verification gate.
     if any(item["id"] == "NF-19" for item in route["maps"]):
         peig_map_obj = next(item for item in route["maps"] if item["id"] == "NF-19")
@@ -221,6 +253,12 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
     if ere_advice.get("apply"):
         risks.insert(0, "ERE evolution risk: compare old/new contracts and migration operations, preserve legacy clients with adapters/Expand-Contract, verify backup/restore and rollback, and never execute production migrations/deployments without explicit approval.")
         acceptance.append("ERE: compatibility impact, migration safety, deployment feasibility and rollback/forward-fix plan are evidenced; release gates remain unverified until real checks pass.")
+    if cei_advice.get("apply"):
+        risks.insert(0, "CEI creative experience: creativity must improve the product, not compromise usability, accessibility, reduced-motion, performance, security or brand identity; themes use typed design tokens only (no arbitrary CSS/JS), cultural events require owner opt-in and confirmed annual dates, expired events must fall back to the brand theme, trends need source evidence (never fabricate popularity), and visual verification requires real browser inspection.")
+        acceptance.append("CEI: context-aware creative opportunities are value-classified with rationale; theme tokens pass contrast validation and reduced-motion rules; event windows/priority/conflicts/fallback are deterministic and tested; Creative Studio controls are defined for CSAE without duplicating admin/permissions; aesthetic findings are labeled static-only and trends with no evidence stay unverified.")
+    if csae_advice.get("apply"):
+        risks.insert(0, "CSAE client-independence: design the admin experience from the real business domain (content, media, business config, roles, integrations, lifecycle) instead of a universal admin template; secrets must be write-only/encrypted/masked; structural and deployment changes remain developer-owned; never claim an admin operation is verified without executed admin/authorization tests.")
+        acceptance.append("CSAE: Admin Capability Map, roles/permission matrix, configuration/integration schema, change lifecycle and weighted Client Independence assessment exist; no developer dependency is promised away without static implementation evidence and executed admin tests.")
     if peig_advice.get("apply"):
         risks.insert(0, "PEIG product-experience governance: " + str(peig_advice.get("mode")) + " (depth=" + str(peig_advice.get("depth")) + "); audit user-facing content, exposure, identity/attribution and metadata before release, and keep every gate unverified until real evidence exists.")
         acceptance.append("PEIG: the product policy is applied at design/implementation/release time; `peig audit` has no unresolved FAIL findings (or they are documented with owner approval); git identity is verified before consequential commits; warnings are reported honestly.")
@@ -274,6 +312,8 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         "pxi": pxi_advice,
         "ere": ere_advice,
         "peig": peig_advice,
+        "csae": csae_advice,
+        "cei": cei_advice,
         "advanced_capabilities": advanced_capabilities(project, route["mode"]),
         "findings": [],
         "evidence": [],
@@ -311,6 +351,8 @@ def advanced_capabilities(project: Path, mode: str) -> dict[str, Any]:
         "engineering_economics": {"command": "neuroforge econ estimate --project <path> --inputs <json> --json", "policy": "ranges with assumptions; never auto-selects cheapest"},
         "causal_graph": {"exists": graph_status.get("exists"), "stale": graph_status.get("stale"), "html": graph_status.get("html"), "command": "neuroforge graph --project <path> --json"},
         "git_version_control": {"is_repo": git_st.get("is_repo"), "branch": git_st.get("branch"), "dirty": git_st.get("dirty"), "command": "neuroforge git status|checkpoint|restore --project <path> --json", "restore_requires_confirm": True},
+        "client_self_service_admin": {"command": "neuroforge csae run --project <path> --request <request> --json", "policy": "domain-specific admin map, never a universal template; independence is measured by weighted customer operations"},
+        "creative_experience": {"command": "neuroforge cei run --project <path> --request <request> --json", "policy": "typed theme tokens, seasonal/event experiences, static aesthetic baseline (no visual verification without browser), evidence-aware trends"},
     }
 
 

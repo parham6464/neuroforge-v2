@@ -11,6 +11,8 @@ from . import (
     __version__,
     aeaf,
     archhealth,
+    cei,
+    csae,
     dsi,
     economics,
     ere,
@@ -151,6 +153,14 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "econ": {
         "description": "Engineering Economics: range-based effort and infrastructure/API cost estimates with method, assumptions, evidence, confidence and uncertainty; architecture trade-off comparison with optional owner-supplied priorities (never auto-selects cheapest).",
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["estimate", "compare", "templates", "report"]}, "request": {"type": "string"}, "inputs": {"type": "object"}, "prices": {"type": "object"}, "alternatives": {"type": "array", "items": {"type": "object"}}, "priorities": {"type": "object"}}},
+    },
+    "csae": {
+        "description": "Client Self-Service & Admin Experience: domain-specific Admin Capability Map (no universal admin template), roles/permission matrix, validated configuration & integration schema (secrets write-only/masked), change classification/lifecycle, weighted Client Independence score and honest static admin verification.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(csae.CSAE_MODES)}, "request": {"type": "string"}, "change": {"type": "string"}, "output_dir": {"type": "string"}}},
+    },
+    "cei": {
+        "description": "Creative Experience Intelligence: context-aware creative opportunities (context/value-classified), safe typed theme presets with WCAG contrast validation, seasonal/event/campaign definitions with deterministic scheduling/conflict/fallback, CSAE Creative Studio blueprint, static aesthetic audit (never visual verification without browser), evidence-aware trend evaluation and asset/licensing plan.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(cei.CEI_MODES)}, "request": {"type": "string"}, "now": {"type": "string"}, "events": {"type": "array", "items": {"type": "object"}}, "trends": {"type": "array", "items": {"type": "object"}}, "theme_id": {"type": "string"}, "output_dir": {"type": "string"}}},
     },
 }
 
@@ -412,6 +422,10 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         if action == "report":
             return economics.report(project, request=str(args.get("request") or ""), inputs=inputs, prices=prices, alternatives=list(args.get("alternatives") or []) or None, priorities=args.get("priorities") if isinstance(args.get("priorities"), dict) else None)
         return economics.estimate(project, request=str(args.get("request") or ""), inputs=inputs, prices=prices)
+    if name == "csae":
+        return csae.run_csae(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), change=str(args.get("change") or ""), output_dir=args.get("output_dir"))
+    if name == "cei":
+        return cei.run_cei(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), now_iso=str(args.get("now") or ""), events=args.get("events") if isinstance(args.get("events"), list) else None, trends=args.get("trends") if isinstance(args.get("trends"), list) else None, theme_id=str(args.get("theme_id") or ""), output_dir=args.get("output_dir"))
     if name == "inspect":
         return build_plan(project, str(args.get("request") or "Inspect this project."), "report", command="inspect")
     if name == "repair":

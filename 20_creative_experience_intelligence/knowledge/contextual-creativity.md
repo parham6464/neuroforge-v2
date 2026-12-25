@@ -1,0 +1,5 @@
+# Contextual Creativity & Adaptive Experiences
+CEI suggestions and adaptive behavior must fit context; never blindly apply every feature.
+Context dimensions: season, time (timezone-aware), event/campaign, user preference/consent, product category, device/viewport, locale/language/direction (RTL), customer segment (non-sensitive).
+Safe adaptation: seasonal presentation, localized event themes, contextual onboarding for new vs returning users, relevant promo banner only during genuine campaign, desktop/mobile content arrangement differences that keep parity of information.
+Rules: all adaptive behavior explainable, testable, configurable in admin, with safe defaults and predictable fallback (brand theme, base content). Do not use sensitive personal attributes (health, religion inferred, ethnicity, etc.) for targeting; cultural/religious themes are opt-in by the business owner, not inferred per user. Avoid invasive personalization and filter bubbles. Context detection in CEI is static/request-based and reported with confidence; confirm low-confidence guesses.

@@ -17,6 +17,8 @@ from . import (
     __version__,
     aeaf,
     archhealth,
+    cei,
+    csae,
     dsi,
     economics,
     ere,
@@ -69,7 +71,7 @@ IMPLEMENTED = {
     "benchmark-engineering", "self-guard", "benchmark-ai-first", "assist", "memory", "tech", "research",
     "sources", "capabilities", "agents", "mcp", "route", "context", "map", "guide", "business-analyze",
     "health", "security-audit", "dsi", "pesm", "aeaf", "pxi", "ere",
-    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ",
+    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei",
 }
 
 
@@ -523,6 +525,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--prices", default="")
     p.add_argument("--alternatives", default="")
     p.add_argument("--priorities", default="")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("csae", help="Client Self-Service & Admin Experience: domain-specific admin capability map, roles/permissions, configuration schema, change lifecycle, Client Independence score and admin verification")
+    p.add_argument("action", nargs="?", choices=list(csae.CSAE_MODES), default="run")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--change", default="")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("cei", help="Creative Experience Intelligence: context-aware creative opportunities, safe theme tokens, seasonal/event scheduling, aesthetic audit, trend evaluation, asset plan and CSAE Creative Studio blueprint")
+    p.add_argument("action", nargs="?", choices=list(cei.CEI_MODES), default="run")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--now", default="", help="ISO datetime used by the schedule resolver (default: current UTC)")
+    p.add_argument("--events", default="", help="JSON file or raw JSON list of event definitions")
+    p.add_argument("--trends", default="", help="JSON file or raw JSON list of trend items to evaluate")
+    p.add_argument("--theme", default="", help="Theme id for the asset plan")
+    p.add_argument("--out", "--output-dir", dest="out")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
     p = sub.add_parser("review", help="Read-only diff review checklist")
@@ -1158,6 +1179,63 @@ def main(argv: list[str] | None = None) -> int:
             _emit(payload, as_json, human)
             if payload.get("ok") is False:
                 code = 1
+        elif cmd == "csae":
+            project = _require_project(args.project)
+            payload = csae.run_csae(project, args.request or "", mode=args.action, change=args.change or "", output_dir=args.out)
+            if args.action == "classify":
+                human = f"CSAE classify: {payload.get('label')} - deploy_required={payload.get('deploy_required')} risk={payload.get('risk')} setting_possible={payload.get('admin_setting_possible')}" if payload.get("ok") else f"CSAE classify failed: {payload.get('error')}"
+            elif args.action == "map":
+                human = f"CSAE map: category={payload['product_context']['category']} modules={len(payload['admin_modules'])} operations={len(payload['operations'])} excluded={', '.join(payload['excluded_modules']) or 'none'}"
+            elif args.action == "config":
+                human = f"CSAE config: category={payload['product_category']} fields={len(payload['configuration_schema'])} (secrets write-only)"
+            elif args.action == "roles":
+                human = f"CSAE roles: {', '.join(r['name'] for r in payload['roles_permissions']['roles'])}"
+            elif args.action == "independence":
+                ci = payload["client_independence"]
+                human = f"CSAE independence: current={ci['current_percent']}% target={ci['target_percent']}% (weighted by real customer operations, not settings count)"
+            elif args.action == "verify":
+                human = f"CSAE verify: level={payload['verification_level']} passed_checks={len(payload['passed_checks'])} operations_verified={payload['operations_verified']} (no self-reported verification)"
+            else:
+                ci = payload["client_independence"]
+                human = f"CSAE {payload['domain_label']}: modules={len(payload['admin_modules'])} operations={payload['total_operations']} independence={ci['current_percent']}%→{ci['target_percent']}% verification={payload['verification']['verification_level']} artifacts={payload['artifacts']['directory']}"
+            _emit(payload, as_json, human)
+            if args.action == "classify" and payload.get("ok") is False:
+                code = 1
+        elif cmd == "cei":
+            project = _require_project(args.project)
+
+            def _cei_json(raw: str, kind: type) -> Any:
+                raw = str(raw or "").strip()
+                if not raw:
+                    return None
+                value = json.loads(Path(raw).read_text(encoding="utf-8")) if not raw.startswith(("[", "{")) else json.loads(raw)
+                if kind is list and not isinstance(value, list):
+                    raise ValueError("JSON input must be a list")
+                return value
+
+            events_data = _cei_json(args.events, list)
+            trends_data = _cei_json(args.trends, list)
+            payload = cei.run_cei(project, args.request or "", mode=args.action, now_iso=args.now or "", events=events_data, trends=trends_data, theme_id=args.theme or "", output_dir=args.out)
+            if args.action == "schedule":
+                human = f"CEI schedule @ {payload['now']}: resolved_theme={payload['resolved_theme_id']} active_event={(payload.get('active_event') or {}).get('id') or 'none'} fallback={payload['using_fallback']} conflicts={len(payload['conflicts'])}"
+            elif args.action == "aesthetic":
+                c = payload["counts"]
+                human = f"CEI aesthetic: {payload['status']} findings={c['total']} (high={c['high']}) visual_verification=not_performed"
+            elif args.action == "themes":
+                human = f"CEI themes: {len(payload['themes'])} presets; invalid={[t['id'] for t in payload['themes'] if not t['validation']['ok']]}"
+            elif args.action == "opportunities":
+                human = f"CEI opportunities ({payload['project_category']}): recommended={len(payload['recommended'])} not_recommended={len(payload['not_recommended'])}"
+            elif args.action == "events":
+                human = f"CEI events: {len(payload['events'])} definitions; invalid={[v['event_id'] for v in payload['validations'] if not v['ok']]}"
+            elif args.action == "studio":
+                human = f"CEI Creative Studio plan: menus={', '.join(m['id'] for m in payload['menu'])} (admin controls owned by CSAE)"
+            elif args.action == "assets":
+                human = f"CEI asset plan ({payload['theme_id']}): roles={', '.join(a['role'] for a in payload['assets'])}"
+            elif args.action == "trends":
+                human = f"CEI trends: evaluated={payload['trend_count']} verdicts={[t['verdict'] for t in payload['trends']]} (no fabricated popularity)"
+            else:
+                human = f"CEI {payload['profile']['product_category']}: opportunities={payload['opportunity_counts']} themes={len(payload['theme_presets'])} events={payload['events']} aesthetic={payload['aesthetic']['status']} visual_verification=not_performed artifacts={payload['artifacts']['directory']}"
+            _emit(payload, as_json, human)
         elif cmd == "review":
             project = _require_project(args.project)
             diff_stat = _run_git(["diff", "--stat"], project)
