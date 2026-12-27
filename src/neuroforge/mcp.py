@@ -127,7 +127,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["build", "status", "blast"]}, "diff": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}, "html": {"type": "boolean"}, "output": {"type": "string"}, "max_nodes": {"type": "integer"}}},
     },
     "git": {
-        "description": "Local-only Git helpers: status, identity (never changes git config), log, checkpoint (local commit with existing identity), restore (destructive; requires explicit confirm and keeps a safety stash).",
+        "description": "Local-only Git helpers: status, identity (never changes git config), log, checkpoint (local commit with existing identity), restore (destructive; requires explicit confirm plus a single-use Trust approval token and keeps a safety stash).",
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["status", "identity", "log", "checkpoint", "restore"]}, "message": {"type": "string"}, "ref": {"type": "string"}, "confirm": {"type": "boolean"}, "approval_id": {"type": "string"}, "keep_backup": {"type": "boolean"}, "allow_empty": {"type": "boolean"}, "limit": {"type": "integer"}}},
     },
     "observe": {
