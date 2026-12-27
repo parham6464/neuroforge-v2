@@ -273,15 +273,13 @@ def replay(project: str | Path, run_id: str | None = None) -> dict[str, Any]:
         verifies = _verify_events(events, run_id)
         if verifies:
             anchor = verifies[-1]
-            anchor_ts = anchor["ts"]
-            window = [e for e in events if e.get("ts", "") <= anchor_ts][-40:]
+            window = _window_through_event(events, anchor, limit=40)
         else:
             window = [e for e in events if run_id in {str(e.get("id")), str((e.get("data") or {}).get("task") or "")}]
     else:
         verifies = _verify_events(events)
         if verifies:
-            anchor_ts = verifies[-1]["ts"]
-            window = [e for e in events if e.get("ts", "") <= anchor_ts][-40:]
+            window = _window_through_event(events, verifies[-1], limit=40)
         else:
             window = events[-40:]
     timeline = [{"ts": e.get("ts"), "id": e.get("id"), "kind": e.get("kind"), "summary": _summarize(e)} for e in window]

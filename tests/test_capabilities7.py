@@ -592,3 +592,26 @@ def test_observability_rejects_forged_verification_events(tmp_path: Path) -> Non
     assert "untrusted_verification_assertion" in kinds
     assert "false_completion_claim" in kinds
     assert patterns["external_verification_assertions"] == 1
+
+
+
+def test_observability_replay_uses_ledger_order_when_timestamps_match(tmp_path: Path, monkeypatch) -> None:
+    project = make_project(tmp_path / "obs-replay-order")
+    monkeypatch.setattr(observability, "now", lambda: "2026-12-27T17:00:00+00:00")
+    before = observability.record_decision(project, "before verification")
+    anchor = observability.record_verify(
+        project,
+        {"label": "anchor", "status": "PASS", "gate": {"status": "PASS"}},
+    )
+    later = observability.record_event(project, "note", message="recorded after anchor in same second")
+
+    replayed = observability.replay(project, anchor["event"]["id"])
+    replayed_ids = [event["id"] for event in replayed["events"]]
+    assert before["event"]["id"] in replayed_ids
+    assert anchor["event"]["id"] in replayed_ids
+    assert later["event"]["id"] not in replayed_ids
+
+    latest = observability.replay(project)
+    latest_ids = [event["id"] for event in latest["events"]]
+    assert anchor["event"]["id"] in latest_ids
+    assert later["event"]["id"] not in latest_ids
