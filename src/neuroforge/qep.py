@@ -756,7 +756,7 @@ def execution_status(project: str | Path) -> dict[str, Any]:
     if execution is None:
         return {"ok": False, "domain": "QEP", "error": "no_execution: run `qep start` first."}
     summary = _summary(execution)
-    return {"ok": True, "domain": "QEP", "execution_id": execution["execution_id"], "request": execution.get("request", ""), "paused": execution.get("paused", False), "summary": summary, "batches": execution.get("plan", {}).get("batches", []), "tasks": {tid: {"id": tid, "title": t["title"], "state": t["state"], "risk": t["risk"], "complexity": t["complexity"], "batch": t["batch"], "depends_on": t["depends_on"], "blocked_reason": t.get("blocked_reason"), "evidence_count": len(t.get("evidence", [])), "checks": t.get("checks", {}), "contract_id": t["contract_id"], "acceptance_criteria": t["acceptance_criteria"]} for tid, t in execution["tasks"].items()}, "states_legend": STATE_MEANING}
+    return {"ok": True, "domain": "QEP", "execution_id": execution["execution_id"], "request": execution.get("request", ""), "paused": execution.get("paused", False), "summary": summary, "batches": execution.get("plan", {}).get("batches", []), "tasks": {tid: {"id": tid, "title": t["title"], "state": t["state"], "risk": t["risk"], "complexity": t["complexity"], "batch": t["batch"], "depends_on": t["depends_on"], "files": t.get("files", []), "blocked_reason": t.get("blocked_reason"), "evidence_count": len(t.get("evidence", [])), "checks": t.get("checks", {}), "contract_id": t["contract_id"], "acceptance_criteria": t["acceptance_criteria"]} for tid, t in execution["tasks"].items()}, "states_legend": STATE_MEANING}
 
 
 # ---------------------------------------------------------------------------------------------
