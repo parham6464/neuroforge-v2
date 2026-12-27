@@ -327,3 +327,21 @@ def test_mcp_git_restore_requires_and_forwards_trust_token(tmp_path: Path, monke
     assert result["requires_approval"] is True
     assert captured["approval_id"] == "single-use-owner-token"
     assert captured["confirm"] is True
+
+    checkpoint_capture = {}
+
+    def fake_checkpoint(project, message, **kwargs):
+        checkpoint_capture.update({"project": project, "message": message, **kwargs})
+        return {"ok": False, "requires_approval": True}
+
+    monkeypatch.setattr(mcp.gitops, "create_checkpoint", fake_checkpoint)
+    checkpoint = mcp.call_tool(
+        "git",
+        {
+            "project": str(tmp_path), "action": "checkpoint", "message": "test checkpoint",
+            "approval_id": "checkpoint-owner-token",
+        },
+        str(tmp_path),
+    )
+    assert checkpoint["requires_approval"] is True
+    assert checkpoint_capture["approval_id"] == "checkpoint-owner-token"
