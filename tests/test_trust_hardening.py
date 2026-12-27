@@ -5,7 +5,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from neuroforge import dsi, trust, verify
+from neuroforge import dsi, mcp, trust, verify
 
 
 class _InteractiveStdin:
@@ -304,3 +304,26 @@ def test_trust_manifest_describes_approval_and_shell_controls() -> None:
     assert manifest["approval_policy"]["single_use"] is True
     assert manifest["approval_policy"]["token_storage"] == "sha256_hash_only"
     assert manifest["shell_execution_policy"]["unknown_commands_require_approval"] is True
+
+
+def test_mcp_git_restore_requires_and_forwards_trust_token(tmp_path: Path, monkeypatch) -> None:
+    captured = {}
+
+    def fake_restore(project, ref, **kwargs):
+        captured.update({"project": project, "ref": ref, **kwargs})
+        return {"ok": False, "requires_approval": True}
+
+    monkeypatch.setattr(mcp.gitops, "restore", fake_restore)
+    properties = mcp.TOOL_SCHEMAS["git"]["inputSchema"]["properties"]
+    assert "approval_id" in properties
+    result = mcp.call_tool(
+        "git",
+        {
+            "project": str(tmp_path), "action": "restore", "ref": "HEAD~1",
+            "confirm": True, "approval_id": "single-use-owner-token",
+        },
+        str(tmp_path),
+    )
+    assert result["requires_approval"] is True
+    assert captured["approval_id"] == "single-use-owner-token"
+    assert captured["confirm"] is True
