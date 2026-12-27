@@ -1,7 +1,7 @@
 """Safe, local-only Git version control helpers (status, identity, checkpoint, restore).
 
 NeuroForge never rewrites remote history, force-pushes, or invents a Git identity.
-Checkpoints are ordinary local commits made with the repository's existing identity;
+Checkpoints are local commits made with the repository's existing identity and require an exact single-use Trust approval;
 restores are destructive local operations that require explicit confirmation plus a single-use Trust approval and keep
 a safety stash of uncommitted work by default.
 """
