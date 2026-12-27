@@ -339,7 +339,7 @@ def test_dsi_multilanguage_large_repo_security_and_clone_boundary(tmp_path: Path
     assert needs_trust["ok"] is False and needs_trust["status"] == "approval_required"
     assert needs_trust["request_id"] and needs_trust["trust_decision"]["risk"] == "HIGH"
     expected_clone = dsi._clone_destination("https://github.com/example/demo.git", tmp_path / "clones")
-    assert needs_trust["trust_decision"]["path"] == str(expected_clone)
+    assert needs_trust["trust_decision"]["path"] == expected_clone.relative_to(tmp_path).as_posix()
     assert not (tmp_path / "clones").exists()
 
     target = tmp_path / "target"
