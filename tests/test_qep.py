@@ -363,11 +363,16 @@ def test_qep_test_g_multi_agent_review_catches_bad_outputs_and_conflicts(tmp_pat
     assert set(r["integrated"]) == {"A", "H", "I"} and "C" not in r["integrated"] and "D" not in r["integrated"] and "E" not in r["integrated"]
     assert {a["task_id"] for a in r["applied"]} == {"A", "H", "I"}
     st = qep.execution_status(proj)
-    assert st["tasks"]["A"]["state"] == "VERIFIED" and st["tasks"]["H"]["state"] == "VERIFIED" and st["tasks"]["I"]["state"] == "IMPLEMENTED"
+    assert st["tasks"]["A"]["state"] == "IMPLEMENTED" and st["tasks"]["H"]["state"] == "IMPLEMENTED" and st["tasks"]["I"]["state"] == "IMPLEMENTED"
+    assert st["summary"]["verified"] == 0 and st["summary"]["all_tasks_verified"] is False
+    assert set(r["verification_pending"]) == {"A", "H"}
+    assert r["integration_status"] == "APPLIED_PENDING_VERIFICATION"
     for tid in ("B", "C", "D", "E", "F", "G"):
         assert st["tasks"][tid]["state"] == "NOT_STARTED", f"{tid} must not be applied from bad/conflicting output"
-    assert st["summary"]["verified"] == 2 and st["summary"]["all_tasks_verified"] is False
-    # after A is verified, a clean follow-up for B and C passes; conflicting D/E still blocked until resolved
+    # Only an independent verification step can promote A and unlock dependent work.
+    verified_a = qep.update_task(proj, "A", "VERIFIED", evidence=["integration test actually executed: 4 passed"], checks={"integration_tests": True})
+    assert verified_a["ok"] is True
+    # after A is independently verified, a clean follow-up for B passes; conflicting D/E stay blocked
     r2 = qep.review_agent_outputs(proj, [
         {"task_id": "B", "agent": "agent-2", "claimed_state": "VERIFIED", "changed_files": ["b.py"], "evidence": ["pytest b: 3 passed"], "checks": {"tests": True}},
         {"task_id": "D", "agent": "agent-1", "claimed_state": "VERIFIED", "changed_files": ["shared.py"], "evidence": ["test d passed"], "checks": {"tests": True}},
@@ -382,6 +387,9 @@ def test_qep_test_g_multi_agent_review_catches_bad_outputs_and_conflicts(tmp_pat
         {"task_id": "F", "agent": "agent-4", "claimed_state": "VERIFIED", "changed_files": ["f.py"], "evidence": ["pytest f: 5 passed"], "checks": {"tests": True}},
     ], apply=True)
     assert r3["review_passed"] is True and r3["integrated"] == ["F"] and r3["rejected"] == []
+    assert r3["verification_pending"] == ["F"]
+    assert r3["integration_status"] == "APPLIED_PENDING_VERIFICATION"
+    assert qep.execution_status(proj)["tasks"]["F"]["state"] == "IMPLEMENTED"
 
 
 def test_qep_test_h_quality_drift_detection(tmp_path: Path) -> None:
@@ -715,6 +723,12 @@ def test_qep_review_preview_is_not_integration_and_check_lists_are_rejected(tmp_
     applied = qep.review_agent_outputs(project, [output], apply=True)
     assert applied["review_passed"] is True
     assert applied["accepted"] == ["A"] and applied["integrated"] == ["A"]
-    assert applied["integration_status"] == "APPLIED"
-    assert applied["applied"] == [{"task_id": "A", "state": "VERIFIED"}]
-    assert qep.execution_status(project)["tasks"]["A"]["state"] == "VERIFIED"
+    assert applied["integration_status"] == "APPLIED_PENDING_VERIFICATION"
+    assert applied["verification_pending"] == ["A"]
+    assert applied["independent_verification_required"] is True
+    assert applied["applied"] == [{"task_id": "A", "state": "IMPLEMENTED", "reported_state": "VERIFIED", "verification_pending": True}]
+    task = qep.execution_status(project)["tasks"]["A"]
+    assert task["state"] == "IMPLEMENTED"
+    assert task["checks"] == {}
+    verified = qep.update_task(project, "A", "VERIFIED", evidence=["independent pytest execution: 3 passed"], checks={"tests": True})
+    assert verified["ok"] is True and qep.execution_status(project)["tasks"]["A"]["state"] == "VERIFIED"
