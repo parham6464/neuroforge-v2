@@ -349,7 +349,11 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         if action == "log":
             return gitops.log(project, int(args.get("limit") or 15))
         if action == "checkpoint":
-            return gitops.create_checkpoint(project, str(args.get("message") or ""), allow_empty=bool(args.get("allow_empty")))
+            return gitops.create_checkpoint(
+                project, str(args.get("message") or ""),
+                allow_empty=bool(args.get("allow_empty")),
+                approval_id=str(args.get("approval_id") or ""),
+            )
         if action == "restore":
             return gitops.restore(
                 project, str(args.get("ref") or ""),
