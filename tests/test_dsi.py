@@ -297,6 +297,16 @@ def test_dsi_multilanguage_large_repo_security_and_clone_boundary(tmp_path: Path
     assert remote["ok"] is False and remote["status"] == "approval_required"
     assert not (tmp_path / "clones").exists()
 
+    # The opt-in flag alone is not a Trust approval and must not invoke git/network.
+    needs_trust = dsi.acquire_source(
+        "https://github.com/example/demo.git",
+        clone_dir=str(tmp_path / "clones"),
+        allow_clone=True,
+    )
+    assert needs_trust["ok"] is False and needs_trust["status"] == "approval_required"
+    assert needs_trust["request_id"] and needs_trust["trust_decision"]["risk"] == "HIGH"
+    assert not (tmp_path / "clones").exists()
+
 
 def test_dsi_cli_json_and_project_configuration(tmp_path: Path) -> None:
     source = make_source_repo(tmp_path / "source")
