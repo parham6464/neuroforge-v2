@@ -483,14 +483,22 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             if match:
                 op = {"op": "TRUNCATE_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "truncates every row in a table; stored data is lost"}
         if not op:
-            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+column\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+(?:column\s+)?(?!constraint\b|foreign\s+key\b|index\b|key\b|primary\s+key\b|check\b|partition\b)(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
                 op = {"op": "DROP_COLUMN", "table": match.group(1), "column": match.group(2), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
         if not op:
-            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+(?:constraint|foreign\s+key|check)\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes a database constraint and weakens enforced data integrity"}
         if not op:
+        if not op:
+            match = re.search(r"^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?[`"\\[]?([\\w.]+)[`"\\]]?\\s+drop\\s+primary\\s+key\\b", low)
+            if match:
+                op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": "PRIMARY KEY", "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes the table primary key and weakens enforced data integrity"}
+        if not op:
+            match = re.search(r"^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?[`"\\[]?([\\w.]+)[`"\\]]?\\s+drop\\s+(?:index|key)\\s+(?:if\\s+exists\\s+)?[`"\\[]?([\\w]+)", low)
+            if match:
+                op = {"op": "DROP_INDEX", "table": match.group(1), "index": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
             match = re.search(r"^\s*drop\s+index\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_INDEX", "index": match.group(1), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
@@ -529,7 +537,7 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
         alter_table = re.match(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)', low)
         if alter_table:
             table_name = alter_table.group(1)
-            for extra_drop in re.finditer(r',\s*drop\s+column\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)', low):
+            for extra_drop in re.finditer(r',\s*drop\s+(?:column\s+)?(?!constraint\b|foreign\s+key\b|index\b|key\b|primary\s+key\b|check\b|partition\b)(?:if\s+exists\s+)?[`"\[]?([\w]+)', low):
                 column_name = extra_drop.group(1)
                 if op.get("op") == "DROP_COLUMN" and op.get("column") == column_name:
                     continue
