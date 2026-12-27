@@ -238,13 +238,13 @@ def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path, mo
         "git", "checkpoint", "--project", str(project), "--message", "docs: change readme",
         "--approval-id", cp2_token, "--json",
     ]).stdout.decode("utf-8"))
+    (project / "README.md").write_text("# Dirty work\n", encoding="utf-8")
     refused = run_cli(["git", "restore", "--project", str(project), "--ref", cp_data["sha"], "--json"])
     assert refused.returncode == 1
     refused_data = json.loads(refused.stdout.decode("utf-8"))
     assert refused_data["requires_confirmation"] is True
     assert refused_data["requires_approval"] is True and refused_data["request_id"]
     approval_id = _approve_restore(monkeypatch, project, refused_data["request_id"])
-    (project / "README.md").write_text("# Dirty work\n", encoding="utf-8")
     ok = run_cli([
         "git", "restore", "--project", str(project), "--ref", cp_data["sha"],
         "--confirm", "--approval-id", approval_id, "--json",
