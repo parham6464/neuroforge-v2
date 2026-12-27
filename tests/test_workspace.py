@@ -89,12 +89,13 @@ def test_map_links_cannot_escape_workspace_root(tmp_path: Path) -> None:
     rows = [
         ("NF-00", "../../outside-secret.md"),
         ("NF-01", str(outside)),
-        ("NF-02", r"C:\\Users\\Public\\secret.md"),
-        ("NF-03", "./safe.md"),
+        ("NF-02", "/etc/passwd"),
+        ("NF-03", r"C:\\Users\\Public\\secret.md"),
+        ("NF-04", "./safe.md"),
     ]
     try:
         (root / "linked.md").symlink_to(outside)
-        rows.append(("NF-04", "linked.md"))
+        rows.append(("NF-05", "linked.md"))
     except (OSError, NotImplementedError):
         pass
 
@@ -106,6 +107,6 @@ def test_map_links_cannot_escape_workspace_root(tmp_path: Path) -> None:
     (root / "MAP.md").write_text("\n".join(table), encoding="utf-8")
 
     maps = load_maps(root)
-    assert [item["id"] for item in maps] == ["NF-03"]
+    assert [item["id"] for item in maps] == ["NF-04"]
     assert Path(maps[0]["path"]).resolve() == safe.resolve()
     assert all(Path(item["path"]).resolve().is_relative_to(root.resolve()) for item in maps)
