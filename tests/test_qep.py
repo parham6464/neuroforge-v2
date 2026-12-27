@@ -683,3 +683,36 @@ def test_qep_agent_review_without_execution_cannot_claim_integration(tmp_path: P
     assert result["review_passed"] is False
     assert result["integrated"] == []
     assert result["rejected"][0]["reasons"] == ["no_active_execution"]
+
+
+def test_qep_review_preview_is_not_integration_and_check_lists_are_rejected(tmp_path: Path) -> None:
+    project = tmp_path / "review-preview"
+    project.mkdir()
+    qep.start_execution(project, [{"id": "A", "title": "Task A", "files": ["a.py"]}], capacity=1)
+
+    malformed = qep.review_agent_outputs(project, [{
+        "task_id": "A", "agent": "agent-1", "claimed_state": "VERIFIED",
+        "changed_files": ["a.py"], "evidence": ["pytest reported success"], "checks": ["tests"],
+    }], apply=False)
+    assert malformed["review_passed"] is False
+    assert malformed["accepted"] == [] and malformed["integrated"] == []
+    assert any("acceptance_checks_must_be_boolean_map" in item["reasons"] for item in malformed["rejected"])
+
+    output = {
+        "task_id": "A", "agent": "agent-1", "claimed_state": "VERIFIED",
+        "changed_files": ["a.py"], "evidence": ["agent-reported pytest success"], "checks": {"tests": True},
+    }
+    preview = qep.review_agent_outputs(project, [output], apply=False)
+    assert preview["review_passed"] is True
+    assert preview["accepted"] == ["A"] and preview["integrated"] == [] and preview["applied"] == []
+    assert preview["integration_status"] == "PREVIEW_ONLY"
+    assert preview["checks_executed"] is False
+    assert preview["evidence_provenance"] == "agent_reported_not_independently_executed"
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "NOT_STARTED"
+
+    applied = qep.review_agent_outputs(project, [output], apply=True)
+    assert applied["review_passed"] is True
+    assert applied["accepted"] == ["A"] and applied["integrated"] == ["A"]
+    assert applied["integration_status"] == "APPLIED"
+    assert applied["applied"] == [{"task_id": "A", "state": "VERIFIED"}]
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "VERIFIED"
