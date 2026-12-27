@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from . import trust
 from .nfutil import now
 
 AGENT_IDENTITY_RE = re.compile(r"(?i)(neuroforge|opencode|claude|anthropic|copilot|openai|chatgpt|\[bot\]|noreply@anthropic)")
@@ -224,7 +225,14 @@ def create_checkpoint(project: str | Path, message: str = "", *, allow_empty: bo
     }
 
 
-def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup: bool = True) -> dict[str, Any]:
+def restore(
+    project: str | Path,
+    ref: str,
+    *,
+    confirm: bool = False,
+    keep_backup: bool = True,
+    approval_id: str = "",
+) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     if not str(ref or "").strip():
         return {"ok": False, "error": "A commit ref (sha, HEAD~1, branch or tag) is required to restore."}
@@ -251,14 +259,39 @@ def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup
         "untracked_files": len(untracked),
         "diff_stat": diff_stat[:2000],
     }
+
+    # A boolean confirm flag is not authorization. Trust binds a one-time owner
+    # approval to this exact project, target commit and destructive reset command.
+    decision = trust.evaluate(
+        project,
+        actor="ai_agent",
+        tool="git.local",
+        action="restore local working tree",
+        path=".git",
+        command=f"git reset --hard {target_sha}",
+        approval_id=approval_id if confirm else "",
+    )
     if not confirm:
         return {
             "ok": False,
             "requires_confirmation": True,
-            "error": "Restore is destructive (git reset --hard) and requires explicit --confirm / approved action.",
+            "requires_approval": decision.get("decision") == "require_approval",
+            "error": "Restore is destructive (git reset --hard); review the preview, approve the Trust request, then retry with --confirm and the returned approval token.",
             "preview": preview,
-            "note": "No files were changed. Re-run with confirmation after reviewing the preview.",
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
         }
+    if not decision.get("allowed"):
+        return {
+            "ok": False,
+            "requires_confirmation": True,
+            "requires_approval": decision.get("decision") == "require_approval",
+            "error": "Restore was blocked by NeuroForge Trust; an exact, unexpired, single-use owner approval token is required.",
+            "preview": preview,
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+        }
+
     backup_sha = ""
     if keep_backup and st.get("dirty"):
         stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}"], timeout=60)
@@ -278,7 +311,8 @@ def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup
         "safety_backup": bool(backup_sha),
         "preview": preview,
         "pushed": False,
-        "note": "Local-only restore performed with explicit confirmation; remote history was not touched."
+        "trust_decision": decision,
+        "note": "Local-only restore performed with an exact single-use Trust approval and explicit confirmation; remote history was not touched."
         + (f" Uncommitted work is preserved in stash {backup_sha}." if backup_sha else ""),
     }
 
