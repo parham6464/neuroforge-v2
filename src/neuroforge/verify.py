@@ -415,7 +415,7 @@ def run_verify(
     try:
         from .observability import record_verify
 
-        record_verify(project, payload)
+        record_verify(project, payload, trusted_runner=True)
     except Exception:
         pass
     return payload
