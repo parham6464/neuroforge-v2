@@ -727,7 +727,7 @@ def test_qep_refuses_to_overwrite_active_execution(tmp_path: Path) -> None:
     next_execution = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
     assert next_execution["ok"] is True and next_execution["execution_id"] != execution_id
 
-def test_qep_update_task_uses_process_local_thread_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_qep_update_task_uses_process_local_thread_guard(tmp_path: Path, monkeypatch) -> None:
     project = tmp_path / "thread-guard"
     project.mkdir()
     assert qep.start_execution(project, [{"id": "A", "title": "Implement module A"}])["ok"] is True
