@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import platform
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from conftest import run_cli
@@ -83,6 +84,28 @@ def test_observability_records_verify_evaluates_from_evidence_and_detects_false_
     cli = json.loads(run_cli(["observe", "evaluate", "--project", str(project), "--json"]).stdout.decode("utf-8"))
     assert cli["evaluation"] == "VERIFIED"
 
+
+
+def test_observability_concurrent_appends_keep_every_record_and_unique_ids(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "obs-concurrent")
+    total = 240
+
+    def record(index: int) -> dict:
+        return observability.record_event(project, "concurrent.note", index=index)
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        results = list(pool.map(record, range(total)))
+
+    assert all(result["ok"] for result in results)
+    ledger = project / ".neuroforge" / "obs" / "ledger.jsonl"
+    lines = ledger.read_text(encoding="utf-8").splitlines()
+    events = [json.loads(line) for line in lines]
+    ids = [event["id"] for event in events]
+    indexes = {event["data"]["index"] for event in events}
+
+    assert len(events) == total
+    assert len(set(ids)) == total
+    assert indexes == set(range(total))
 
 def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_path: Path, monkeypatch) -> None:
     project = make_project(tmp_path / "trust")
