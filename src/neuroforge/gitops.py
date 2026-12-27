@@ -2,7 +2,7 @@
 
 NeuroForge never rewrites remote history, force-pushes, or invents a Git identity.
 Checkpoints are ordinary local commits made with the repository's existing identity;
-restores are destructive local operations that require explicit confirmation and keep
+restores are destructive local operations that require explicit confirmation plus a single-use Trust approval and keep
 a safety stash of uncommitted work by default.
 """
 from __future__ import annotations
