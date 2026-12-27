@@ -302,14 +302,17 @@ def approve(project: str | Path, request_id: str, *, approved_by: str = "", note
         return {"ok": False, "error": "The interactive confirmation did not match; no approval was recorded."}
     with _approval_lock(project):
         audit = read_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", limit=10000)
+        current_time = datetime.now(UTC)
         pending = any(
             item.get("event") == "policy.evaluate"
             and item.get("decision") == "require_approval"
             and item.get("request_id") == request_id
+            and (evaluated_at := _parse_timestamp(item.get("ts", ""))) is not None
+            and timedelta(0) <= current_time - evaluated_at <= timedelta(minutes=5)
             for item in audit
         )
         if not pending:
-            return {"ok": False, "error": "No matching Trust evaluation was found in this project's audit log."}
+            return {"ok": False, "error": "No recent matching Trust evaluation (within five minutes) was found; re-evaluate the operation before approving."}
         issued = datetime.now(UTC)
         approval_id = uuid.uuid4().hex
         record = {
