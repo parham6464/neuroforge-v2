@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from neuroforge import dsi, trust
+from neuroforge import dsi, trust, verify
 
 
 class _InteractiveStdin:
@@ -166,3 +166,37 @@ def test_trust_shell_allowlist_fails_closed_for_arbitrary_and_compound_commands(
     )
     assert chained["decision"] == "require_approval"
     assert chained["risk"] == "CRITICAL"
+
+
+def test_verify_rejects_mixed_public_and_private_dns_answers(monkeypatch) -> None:
+    monkeypatch.setattr(
+        verify.socket,
+        "getaddrinfo",
+        lambda host, port, type: [
+            (None, None, None, None, ("93.184.216.34", port)),
+            (None, None, None, None, ("10.0.0.8", port)),
+        ],
+    )
+    allowed, reason = verify._validate_public_url("https://rebind.example/")
+    assert allowed is False
+    assert "non-public" in reason
+
+
+def test_verify_http_connection_uses_pinned_ip_not_hostname(monkeypatch) -> None:
+    calls = []
+
+    class _Socket:
+        def close(self) -> None:
+            pass
+
+    def fake_connect(address, timeout, source_address):
+        calls.append((address, timeout, source_address))
+        return _Socket()
+
+    monkeypatch.setattr(verify.socket, "create_connection", fake_connect)
+    connection = verify._PinnedHTTPConnection(
+        "rebinding.example", pinned_ip="93.184.216.34", timeout=3,
+    )
+    connection.connect()
+    connection.close()
+    assert calls and calls[0][0] == ("93.184.216.34", 80)
