@@ -377,6 +377,7 @@ def test_ere_run_artifacts_cli_plan_and_impact_integration(tmp_path: Path) -> No
 
 
 def test_ere_explicit_migration_paths_cannot_escape_project(tmp_path: Path) -> None:
+    from neuroforge import ere
     project = tmp_path / "migration-project"
     (project / "migrations").mkdir(parents=True)
     outside = tmp_path / "outside.sql"
