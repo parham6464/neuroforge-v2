@@ -402,7 +402,7 @@ def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tm
             "task_id": "A",
             "agent": "agent-1",
             "claimed_state": "IMPLEMENTED",
-            "changed_files": ["src\\\\auth.py"],
+            "changed_files": ["src\\auth.py"],
             "evidence": ["implementation report"],
         }],
         apply=True,
@@ -425,7 +425,7 @@ def test_qep_review_detects_case_and_separator_aliases_as_file_conflicts(tmp_pat
     reviewed = qep.review_agent_outputs(
         project,
         [
-            {"task_id": "A", "agent": "agent-1", "claimed_state": "IMPLEMENTED", "changed_files": ["src\\\\Auth.py"], "evidence": ["done"]},
+            {"task_id": "A", "agent": "agent-1", "claimed_state": "IMPLEMENTED", "changed_files": ["src\\Auth.py"], "evidence": ["done"]},
             {"task_id": "B", "agent": "agent-2", "claimed_state": "IMPLEMENTED", "changed_files": ["./src/auth.py"], "evidence": ["done"]},
         ],
         apply=True,
