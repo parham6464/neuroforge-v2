@@ -27,8 +27,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -461,6 +463,37 @@ def _read_execution(project: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) and data.get("schema") == "qep-execution/v1" else None
 
 
+@contextmanager
+def _execution_lock(project: Path):
+    """Serialize QEP read-modify-write transactions across processes and platforms."""
+    directory = _qep_dir(project)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / ".execution.lock"
+    with lock_path.open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"\\0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _write_execution(project: Path, execution: dict[str, Any]) -> None:
     # Replace the ledger atomically so a process crash cannot leave truncated JSON.
     ledger = _qep_dir(project) / "execution.json"
@@ -476,7 +509,7 @@ def _write_execution(project: Path, execution: dict[str, Any]) -> None:
             pass
 
 
-def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | None = 2, request: str = "") -> dict[str, Any]:
+def _start_execution_unlocked(project: str | Path, tasks: list[Any], *, capacity: int | None = 2, request: str = "") -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     plan = plan_workload(tasks, capacity=capacity)
     if not plan.get("ok"):
@@ -518,6 +551,12 @@ def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | No
     return {"ok": True, "domain": "QEP", "action": "start", "execution_id": execution["execution_id"], "paused": execution["paused"], "summary": _summary(execution), "path": str(_qep_dir(project) / "execution.json"), "batches": plan["batches"], "task_ids": [t["id"] for t in plan["tasks"]]}
 
 
+def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | None = 2, request: str = "") -> dict[str, Any]:
+    project_path = Path(project).expanduser().resolve()
+    with _execution_lock(project_path):
+        return _start_execution_unlocked(project_path, tasks, capacity=capacity, request=request)
+
+
 def _summary(execution: dict[str, Any]) -> dict[str, Any]:
     tasks = execution["tasks"]
     states = {s: 0 for s in COMPLETION_STATES}
@@ -542,7 +581,7 @@ def _deps_verified(execution: dict[str, Any], tid: str) -> tuple[bool, list[str]
     return (not missing), missing
 
 
-def update_task(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
+def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
     if execution is None:
@@ -615,6 +654,15 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
     t["history"].append({"at": now(), "from": prev, "to": state, "note": note, "agent": agent})
     _write_execution(project, execution)
     return {"ok": True, "domain": "QEP", "task_id": tid, "from": prev, "state": state, "summary": _summary(execution)}
+
+
+def update_task(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
+    project_path = Path(project).expanduser().resolve()
+    with _execution_lock(project_path):
+        return _update_task_unlocked(
+            project_path, task_id, state, evidence=evidence, checks=checks,
+            note=note, agent=agent, blockers=blockers,
+        )
 
 
 def execution_status(project: str | Path) -> dict[str, Any]:
@@ -798,7 +846,7 @@ def create_handoff(project: str | Path, *, objective: str = "", decisions: list[
     return {"ok": True, "domain": "QEP", "action": "handoff", "handoff": handoff, "artifacts": {"json": str(out_dir / "handoff.json"), "markdown": str(out_dir / "handoff.md")}}
 
 
-def resume_from_handoff(project: str | Path) -> dict[str, Any]:
+def _resume_from_handoff_unlocked(project: str | Path) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     handoff = read_json(_qep_dir(project) / "handoff.json", None)
     if not isinstance(handoff, dict) or handoff.get("schema") != "qep-handoff/v1":
@@ -862,6 +910,12 @@ def resume_from_handoff(project: str | Path) -> dict[str, Any]:
         "verified_claims_are_not_proof": True, "execution_updated": bool(execution is not None and downgraded),
         "resume_instructions": handoff.get("resume_instructions", []),
     }
+
+
+def resume_from_handoff(project: str | Path) -> dict[str, Any]:
+    project_path = Path(project).expanduser().resolve()
+    with _execution_lock(project_path):
+        return _resume_from_handoff_unlocked(project_path)
 
 
 # ---------------------------------------------------------------------------------------------
