@@ -363,10 +363,15 @@ def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tm
     project.mkdir()
     started = qep.start_execution(
         project,
-        [{"id": "A", "title": "Update authentication handler", "files": "src/auth.py"}],
+        [
+            {"id": "A", "title": "Update authentication handler", "files": "src/auth.py"},
+            {"id": "B", "title": "Add authentication helper", "files": ["src/"]},
+        ],
     )
     assert started["ok"] is True
-    assert qep.execution_status(project)["tasks"]["A"]["files"] == ["src/auth.py"]
+    status = qep.execution_status(project)
+    assert status["tasks"]["A"]["files"] == ["src/auth.py"]
+    assert status["tasks"]["B"]["files"] == ["src/"]
 
     out_of_scope = qep.review_agent_outputs(
         project,
@@ -410,6 +415,23 @@ def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tm
     assert in_scope["review_passed"] is True
     assert in_scope["applied"][0]["changed_files"] == ["src/auth.py"]
     assert qep.execution_status(project)["tasks"]["A"]["state"] == "IMPLEMENTED"
+
+    directory_scope = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "B",
+            "agent": "agent-2",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["src/new_helper.py"],
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert directory_scope["review_passed"] is True
+    assert qep.execution_status(project)["tasks"]["B"]["state"] == "IMPLEMENTED"
+
+    invalid_scope = qep.plan_workload([{"id": "BAD", "title": "Unsafe scope", "files": "../outside.py"}])
+    assert invalid_scope["ok"] is False and "parent_traversal_not_allowed" in " ".join(invalid_scope["errors"])
 
 
 def test_qep_review_detects_case_and_separator_aliases_as_file_conflicts(tmp_path: Path) -> None:
