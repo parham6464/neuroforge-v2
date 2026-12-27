@@ -10,10 +10,10 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import __version__, trust
 from .security import security_scan
