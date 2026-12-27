@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import sys
 from pathlib import Path
@@ -548,3 +549,30 @@ def test_qep_refuses_to_overwrite_active_execution(tmp_path: Path) -> None:
     assert qep.update_task(project, "A", "VERIFIED", evidence=["pytest: 1 passed"], checks={"tests_pass": True})["ok"]
     next_execution = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
     assert next_execution["ok"] is True and next_execution["execution_id"] != execution_id
+
+def test_qep_concurrent_task_updates_preserve_both_ledger_changes(tmp_path: Path) -> None:
+    project = tmp_path / "concurrent"
+    project.mkdir()
+    tasks = [
+        {"id": "A", "title": "Implement independent module A", "files": ["a.py"]},
+        {"id": "B", "title": "Implement independent module B", "files": ["b.py"]},
+    ]
+    assert qep.start_execution(project, tasks)["ok"] is True
+
+    def implement(task_id: str) -> dict:
+        return qep.update_task(
+            project, task_id, "IMPLEMENTED",
+            evidence=[f"{task_id}.py written"],
+            note=f"implemented {task_id}",
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(implement, ["A", "B"]))
+
+    assert all(result["ok"] for result in results)
+    status = qep.execution_status(project)
+    assert status["summary"]["states"]["IMPLEMENTED"] == 2
+    assert status["summary"]["not_started"] == []
+    ledger = json.loads((project / ".neuroforge" / "qep" / "execution.json").read_text(encoding="utf-8"))
+    assert all(ledger["tasks"][tid]["evidence"] for tid in ("A", "B"))
+
