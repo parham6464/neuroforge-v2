@@ -989,6 +989,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     rejected: list[dict[str, Any]] = []
     integrated: list[str] = []
     accepted_task_ids: list[str] = []
+    verification_pending: list[str] = []
     conflicts: list[dict[str, Any]] = []
     duplicates: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
@@ -1056,6 +1057,9 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
             rejected.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "reasons": reasons})
         else:
             accepted_outputs.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "evidence": ev, "checks": checks, "notes": str(o.get("notes") or "")})
+            if claimed == "VERIFIED":
+                verification_pending.append(tid)
+                warnings.append({"task_id": tid, "agent": agent, "warning": "agent_reported_verified_requires_independent_verification", "reported_checks": checks})
             if tid and tid not in accepted_task_ids:
                 accepted_task_ids.append(tid)
 
@@ -1072,17 +1076,22 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                 continue
             if not apply or tid not in execution["tasks"]:
                 continue
+            reported_state = a["claimed_state"]
+            target_state = "IMPLEMENTED" if reported_state == "VERIFIED" else reported_state
             note_text = a["notes"] or f"agent output from {a['agent']}"
-            current_state = execution["tasks"][tid]["state"]
-            if a["claimed_state"] == "VERIFIED" and current_state == "NOT_STARTED":
-                implemented = update_task(project, tid, "IMPLEMENTED", evidence=a["evidence"], note=f"integration accepted implementation: {note_text}", agent=a["agent"])
-                if not implemented.get("ok"):
-                    apply_errors.append({"task_id": tid, "error": implemented.get("error")})
-                    continue
-                execution = _read_execution(project) or execution
-            res = update_task(project, tid, a["claimed_state"], evidence=a["evidence"], checks=a["checks"] or None, note=note_text, agent=a["agent"])
+            if reported_state == "VERIFIED":
+                note_text = (note_text + "; " if note_text else "") + "Agent reported VERIFIED, but this review does not execute checks; independent verification is required."
+            # Agent-supplied check booleans are assertions, not executed results.
+            # Preserve the evidence as implementation context, but never persist
+            # those booleans as passing verification checks.
+            res = update_task(project, tid, target_state, evidence=a["evidence"], checks=None, note=note_text, agent=a["agent"])
             if res.get("ok"):
-                applied.append({"task_id": tid, "state": a["claimed_state"]})
+                applied.append({
+                    "task_id": tid,
+                    "state": target_state,
+                    "reported_state": reported_state,
+                    "verification_pending": reported_state == "VERIFIED",
+                })
                 execution = _read_execution(project) or execution
             else:
                 apply_errors.append({"task_id": tid, "error": res.get("error")})
@@ -1095,6 +1104,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     integration_status = (
         "PREVIEW_ONLY" if not apply
         else "PARTIAL" if apply_errors or len(applied) < len(accepted_task_ids)
+        else "APPLIED_PENDING_VERIFICATION" if verification_pending and applied
         else "APPLIED" if applied
         else "NOT_APPLIED"
     )
@@ -1104,6 +1114,8 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         "rejected": rejected, "conflicts": conflicts, "duplicates": duplicates, "warnings": warnings,
         "applied": applied, "apply_errors": apply_errors, "review_passed": ok,
         "integration_status": integration_status,
+        "verification_pending": verification_pending,
+        "independent_verification_required": bool(verification_pending),
         "review_scope": "structural_agent_report_review_only",
         "checks_executed": False,
         "evidence_provenance": "agent_reported_not_independently_executed",
