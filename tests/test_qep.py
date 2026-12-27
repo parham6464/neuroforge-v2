@@ -864,7 +864,7 @@ def test_qep_review_preview_is_not_integration_and_check_lists_are_rejected(tmp_
     assert applied["integration_status"] == "APPLIED_PENDING_VERIFICATION"
     assert applied["verification_pending"] == ["A"]
     assert applied["independent_verification_required"] is True
-    assert applied["applied"] == [{"task_id": "A", "state": "IMPLEMENTED", "reported_state": "VERIFIED", "verification_pending": True}]
+    assert applied["applied"] == [{"task_id": "A", "state": "IMPLEMENTED", "reported_state": "VERIFIED", "verification_pending": True, "changed_files": ["a.py"]}]
     task = qep.execution_status(project)["tasks"]["A"]
     assert task["state"] == "IMPLEMENTED"
     assert task["checks"] == {}
