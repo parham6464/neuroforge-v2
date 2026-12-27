@@ -103,7 +103,7 @@ def test_map_links_cannot_escape_workspace_root(tmp_path: Path) -> None:
         "|---|---|---|---|---|",
         *[f"| `{map_id}` | Test | [Open]({path}) | Needed | Verify |" for map_id, path in rows],
     ]
-    (root / "MAP.md").write_text("\\n".join(table), encoding="utf-8")
+    (root / "MAP.md").write_text("\n".join(table), encoding="utf-8")
 
     maps = load_maps(root)
     assert [item["id"] for item in maps] == ["NF-03"]
