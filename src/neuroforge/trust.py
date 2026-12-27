@@ -184,11 +184,11 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
     }
 
 
-def _request_key(payload: dict[str, Any]) -> str:
-    # Bind approval identity to every security-relevant input. Omitting environment
-    # or external side-effect flags would let an approval cross operation contexts.
+def _request_key(payload: dict[str, Any], project: Path) -> str:
+    # Bind approval identity to the project and every security-relevant operation
+    # input. This prevents copying a valid approval ledger into another workspace.
     parts = [
-        payload.get("actor"), payload.get("tool"), payload.get("action"),
+        str(project.resolve()), payload.get("actor"), payload.get("tool"), payload.get("action"),
         payload.get("path"), payload.get("command"), payload.get("network"),
         bool(payload.get("external")), str(payload.get("environment") or "").strip().lower(),
     ]
@@ -377,7 +377,7 @@ def evaluate(
     elif cls["risk_level"] >= 1 and cls["risk_level"] > RISK_LEVELS.index(policy["max_autonomous_risk"]):
         decision = "require_approval"
     if decision == "require_approval":
-        key = _request_key(payload)
+        key = _request_key(payload, project)
         matched, approval_error = _consume_approval(
             project, key, approval_id, critical=cls["risk_level"] >= 3,
         )
@@ -386,7 +386,7 @@ def evaluate(
             reasons.insert(0, f"approved by {matched.get('approved_by')} at {matched.get('approved_at')}; approval consumed")
         elif approval_error:
             reasons.insert(0, approval_error)
-    request_id = _request_key(payload)
+    request_id = _request_key(payload, project)
     result = {
         "ok": decision == "allow",
         "decision": decision,
