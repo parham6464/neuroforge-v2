@@ -7,7 +7,7 @@ from pathlib import Path
 
 from conftest import run_cli
 
-from neuroforge import archhealth, economics, knowledge, observability, repro, trust, twin
+from neuroforge import archhealth, economics, knowledge, nfutil, observability, repro, trust, twin
 from neuroforge.impact import analyze_impact
 from neuroforge.planner import build_plan
 from neuroforge.verify import run_verify
@@ -522,3 +522,19 @@ def test_mcp_verify_exposes_peig_option(tmp_path: Path) -> None:
 
     props = TOOL_SCHEMAS["verify"]["inputSchema"]["properties"]
     assert props["peig"]["type"] == "boolean"
+
+
+def test_write_json_atomically_replaces_under_concurrent_writers(tmp_path: Path) -> None:
+    target = tmp_path / "state.json"
+    total = 160
+
+    def write(index: int) -> str:
+        return nfutil.write_json(target, {"index": index, "payload": "x" * 2048})
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        paths = list(pool.map(write, range(total)))
+
+    assert paths == [str(target)] * total
+    saved = json.loads(target.read_text(encoding="utf-8"))
+    assert isinstance(saved["index"], int) and len(saved["payload"]) == 2048
+    assert list(tmp_path.glob(".state.json.*.tmp")) == []
