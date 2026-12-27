@@ -154,6 +154,13 @@ def _validate_remote_git_url(raw: str) -> str:
     return f"https://github.com/{parts[0]}/{parts[1]}" + (".git" if parsed.path.rstrip("/").endswith(".git") else "")
 
 
+def _clone_destination(normalized_source: str, clone_dir: str | Path | None = None) -> Path:
+    base = Path(clone_dir).expanduser().resolve() if clone_dir else (Path.home() / ".neuroforge" / "sources").resolve()
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", normalized_source.split("/")[-1].removesuffix(".git")) or "source"
+    identity = hashlib.sha256(normalized_source.lower().encode("utf-8")).hexdigest()[:12]
+    return (base / f"{slug}-{identity}").resolve()
+
+
 def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, allow_clone: bool = False, approval_id: str = "", trust_project: str | Path | None = None) -> dict[str, Any]:
     raw = str(source or "").strip()
     if not raw:
@@ -169,12 +176,14 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
                 "security_note": "No network request was made and no source code was executed.",
             }
         normalized_source = _validate_remote_git_url(raw)
+        target = _clone_destination(normalized_source, clone_dir)
+        base = target.parent
         from . import trust as trust_policy
 
         decision = trust_policy.evaluate(
             Path(trust_project).expanduser().resolve() if trust_project else Path.cwd().resolve(),
             actor="ai_agent", tool="external.api", action="clone remote source repository",
-            network=raw, external=True, approval_id=approval_id,
+            path=str(target), network=raw, external=True, approval_id=approval_id,
         )
         if not decision.get("allowed"):
             return {
@@ -185,12 +194,7 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
                 "reason": "Remote cloning is blocked until this exact network operation is approved through the local Trust workflow.",
                 "security_note": "No network request was made and no source code was executed.",
             }
-        base = Path(clone_dir).expanduser().resolve() if clone_dir else Path.cwd().resolve() / ".neuroforge" / "sources"
-        # Include the normalized full URL in the cache identity: repositories with
-        # the same basename must never share a clone directory.
-        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", normalized_source.split("/")[-1].removesuffix(".git")) or "source"
-        identity = hashlib.sha256(normalized_source.lower().encode("utf-8")).hexdigest()[:12]
-        target = base / f"{slug}-{identity}"
+        # The exact clone destination is part of the Trust approval fingerprint.
         if target.exists():
             remote = subprocess.run(
                 ["git", "-C", str(target), "remote", "get-url", "origin"],
