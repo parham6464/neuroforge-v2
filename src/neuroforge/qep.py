@@ -100,7 +100,14 @@ def classify_task(task: str, *, risk: str | None = None, complexity: str | None 
     """Classify from the task itself only — never from workload size/position/deadline."""
     text = str(task or "").strip()
     low = text.lower()
-    files = [str(files)] if isinstance(files, (str, Path)) else [str(f) for f in (files or [])]
+    if files is None:
+        files = []
+    elif isinstance(files, (str, Path)):
+        files = [str(files)]
+    elif isinstance(files, (list, tuple, set)):
+        files = [str(f) for f in files]
+    else:
+        raise ValueError("files must be a string or a list of paths")
     reasons: list[str] = []
 
     if task_type in TASK_TYPES:
@@ -163,7 +170,14 @@ def _default_checks(typ: str) -> dict[str, list[str]]:
 def quality_contract(task: str, *, acceptance: list[str] | None = None, files: list[str] | None = None, risk: str | None = None, complexity: str | None = None, task_type: str | None = None) -> dict[str, Any]:
     """Build the workload-invariant quality contract for ONE task."""
     text = str(task or "").strip()
-    raw_files = [files] if isinstance(files, (str, Path)) else list(files or [])
+    if files is None:
+        raw_files = []
+    elif isinstance(files, (str, Path)):
+        raw_files = [files]
+    elif isinstance(files, (list, tuple, set)):
+        raw_files = list(files)
+    else:
+        raise ValueError("files must be a string or a list of paths")
     normalized_files: list[str] = []
     for raw_file in raw_files:
         normalized_file, file_error = _normalize_relative_file_path(raw_file, allow_directory=True)
@@ -1034,13 +1048,22 @@ def resume_from_handoff(project: str | Path) -> dict[str, Any]:
 
 
 def delegation_contract(task: str, *, agent: str = "", role: str = "", scope_files: list[str] | None = None, acceptance: list[str] | None = None, risk: str | None = None, complexity: str | None = None) -> dict[str, Any]:
-    normalized_scope_files = [scope_files] if isinstance(scope_files, (str, Path)) else list(scope_files or [])
-    normalized_scope_files = [
-        normalized
-        for raw_scope in normalized_scope_files
-        for normalized, error in [_normalize_relative_file_path(raw_scope, allow_directory=True)]
-        if not error and normalized
-    ]
+    if scope_files is None:
+        raw_scope_files = []
+    elif isinstance(scope_files, (str, Path)):
+        raw_scope_files = [scope_files]
+    elif isinstance(scope_files, (list, tuple, set)):
+        raw_scope_files = list(scope_files)
+    else:
+        raise ValueError("scope_files must be a string or a list of relative paths")
+    normalized_scope_files: list[str] = []
+    for raw_scope in raw_scope_files:
+        normalized, error = _normalize_relative_file_path(raw_scope, allow_directory=True)
+        if error:
+            raise ValueError(f"invalid delegation scope {raw_scope!r}: {error}")
+        if normalized:
+            normalized_scope_files.append(normalized)
+    normalized_scope_files = sorted(set(normalized_scope_files))
     contract = quality_contract(task, acceptance=acceptance, files=normalized_scope_files, risk=risk, complexity=complexity)
     return {
         "ok": True, "domain": "QEP", "delegate_to": agent or "unspecified-agent", "role": role or "engineer", "scope_files": normalized_scope_files,
