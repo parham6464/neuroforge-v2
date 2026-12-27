@@ -27,7 +27,7 @@ def test_pxi_never_invents_source_evidence_for_unmatched_patterns(tmp_path: Path
     item = pxi._finding(findings, evidence=absence, status="verified_defect", **base)
     assert item["status"] == "suspected_defect"
     assert item["verification_status"] == "needs_runtime_validation"
-    assert item["confidence"] == "low" and item["evidence_quality"] == "none"
+    assert item["confidence"] == "low" and item["evidence_quality"] == "context_only"
 
     (project / "app.py").write_text("def send_message(payload):\n    return payload\n", encoding="utf-8")
     direct = pxi._first_evidence(project, [r"def send_message"])
