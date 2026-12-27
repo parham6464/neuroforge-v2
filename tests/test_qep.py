@@ -366,6 +366,7 @@ def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tm
         [
             {"id": "A", "title": "Update authentication handler", "files": "src/auth.py"},
             {"id": "B", "title": "Add authentication helper", "files": ["src/"]},
+            {"id": "C", "title": "Add Python helper", "files": ["src/*.py"]},
         ],
     )
     assert started["ok"] is True
@@ -451,6 +452,20 @@ def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tm
     )
     assert directory_scope["review_passed"] is True
     assert qep.execution_status(project)["tasks"]["B"]["state"] == "IMPLEMENTED"
+
+    glob_scope = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "C",
+            "agent": "agent-3",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["src/glob_helper.py"],
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert glob_scope["review_passed"] is True
+    assert qep.execution_status(project)["tasks"]["C"]["state"] == "IMPLEMENTED"
 
     invalid_scope = qep.plan_workload([{"id": "BAD", "title": "Unsafe scope", "files": "../outside.py"}])
     assert invalid_scope["ok"] is False and "parent_traversal_not_allowed" in " ".join(invalid_scope["errors"])
