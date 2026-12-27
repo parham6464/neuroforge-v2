@@ -3,7 +3,7 @@
 Extends the existing static security posture with an enforceable permission/trust model:
 actor and tool identity, context-aware risk classification (LOW/MEDIUM/HIGH/CRITICAL),
 path boundaries, command policies, secret protection, untrusted-content handling,
-approval workflow and an append-only audit log. It does not create a new sandbox runtime;
+approval workflow and an application-level append-oriented audit log. The ledger is not tamper-proof against a same-user process. It does not create a new sandbox runtime;
 it gives NeuroForge and host agents a deterministic policy decision before acting.
 """
 from __future__ import annotations
