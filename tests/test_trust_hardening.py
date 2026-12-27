@@ -304,6 +304,8 @@ def test_trust_manifest_describes_approval_and_shell_controls() -> None:
     assert manifest["approval_policy"]["single_use"] is True
     assert manifest["approval_policy"]["token_storage"] == "sha256_hash_only"
     assert manifest["shell_execution_policy"]["unknown_commands_require_approval"] is True
+    assert manifest["git_mutation_policy"]["checkpoint_requires_single_use_approval"] is True
+    assert manifest["git_mutation_policy"]["restore_requires_single_use_approval_and_explicit_confirmation"] is True
 
 
 def test_mcp_git_restore_requires_and_forwards_trust_token(tmp_path: Path, monkeypatch) -> None:
