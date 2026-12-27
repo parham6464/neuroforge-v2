@@ -414,6 +414,8 @@ def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tm
             "agent": "agent-1",
             "claimed_state": "IMPLEMENTED",
             "changed_files": ["../outside.py"],
+            "_qep_changed_files": ["src/auth.py"],
+            "_qep_changed_file_errors": [],
             "evidence": ["implementation report"],
         }],
         apply=True,
