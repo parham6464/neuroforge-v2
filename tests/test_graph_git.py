@@ -186,6 +186,11 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     blocked = gitops.restore(project, first_sha, confirm=True)
     assert blocked["ok"] is False and blocked["requires_approval"] is True
     approval_id = _approve_restore(monkeypatch, project, preview["request_id"])
+    (project / "scratch.txt").write_text("changed after approval\\n", encoding="utf-8")
+    stale_approval = gitops.restore(project, first_sha, confirm=True, approval_id=approval_id)
+    assert stale_approval["ok"] is False and stale_approval["requires_approval"] is True
+    assert stale_approval["request_id"] != preview["request_id"]
+    approval_id = _approve_restore(monkeypatch, project, stale_approval["request_id"])
     head_before = gitops.status(project)["head"]
     assert head_before == second["sha"]  # nothing changed without confirmation
     assert "VALUE = 3" in (project / "app" / "core.py").read_text(encoding="utf-8")
