@@ -10,7 +10,9 @@ Strengthens `security.py` and operations with an enforceable, deterministic trus
 `neuroforge trust classify|evaluate --tool T --operation "..." [--path P --command C --network URL --actor ai_agent] --json`
 - Decision: `allow` / `require_approval` / `deny`; always includes risk, reasons, request_id and command preview (redacted).
 - HIGH exceeds the actor's autonomous limit → `require_approval`. CRITICAL → `require_approval` and requires `acknowledge_critical`.
-- `trust approve --request-id ID --approved-by OWNER [--note .. --acknowledge-critical] --json` records a scoped approval keyed to the exact request key; approve is never anonymous.
+- `trust approve --request-id ID --approved-by OWNER [--note .. --acknowledge-critical] --json` issues a unique approval token only after interactive local-terminal confirmation. The token expires after 10 minutes and is consumed atomically once; it is bound to the exact operation fingerprint.
+- Pass the returned `approval.approval_id` (not the request fingerprint) as `--approval-id` when re-running the exact operation. A ledger entry is never applied implicitly; replay, expiry and operation mismatch are rejected.
+- Approval issuance and consumption are serialized with OS-level file locks. Consumption is recorded in `.neuroforge/trust/consumed_approvals.jsonl` and the audit trail.
 - Every evaluation/approval is appended to `.neuroforge/trust/audit.jsonl` (secrets redacted).
 
 ## Untrusted content
