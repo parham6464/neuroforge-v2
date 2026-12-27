@@ -1097,8 +1097,8 @@ def main(argv: list[str] | None = None) -> int:
                 payload = gitops.log(project, args.limit)
                 human = "\n".join(f"{c['sha']} {c['subject']}" for c in payload.get("commits") or []) or "No commits"
             elif args.action == "checkpoint":
-                payload = gitops.create_checkpoint(project, args.message, allow_empty=bool(args.allow_empty))
-                human = f"Git checkpoint: {payload.get('sha')}" if payload.get("ok") else f"Git checkpoint refused: {payload.get('error')}"
+                payload = gitops.create_checkpoint(project, args.message, allow_empty=bool(args.allow_empty), approval_id=args.approval_id)
+                human = f"Git checkpoint: {payload.get('sha')}" if payload.get("ok") else f"Git checkpoint refused: {payload.get('error')} request_id={payload.get('request_id') or 'n/a'}"
             else:
                 payload = gitops.restore(
                     project, args.ref, confirm=bool(args.confirm),
