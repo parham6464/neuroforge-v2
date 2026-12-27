@@ -221,6 +221,16 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert [op["op"] for op in dollar_quoted_body["operations"]] == ["OTHER_SQL", "DROP_TABLE"]
     assert dollar_quoted_body["operations"][1]["line"] == 2
 
+    quoted_keyword = ere.analyze_sql_text('SELECT "DROP TABLE users" AS label;')
+    assert len(quoted_keyword["operations"]) == 1
+    assert quoted_keyword["operations"][0]["op"] == "OTHER_SQL"
+
+    rename_column = ere.analyze_sql_text("ALTER TABLE users RENAME COLUMN old_email TO email;")
+    assert rename_column["operations"][0]["op"] == "RENAME_COLUMN"
+    assert rename_column["operations"][0]["table"] == "users"
+    assert rename_column["operations"][0]["column"] == "old_email"
+    assert rename_column["operations"][0]["new_column"] == "email"
+
     django_dir = tmp_path / "django_irreversible"
     _write(django_dir / "migrations" / "0001_data.py", "from django.db import migrations\n\n\ndef forward(apps, schema_editor):\n    pass\n\n\nclass Migration(migrations.Migration):\n    operations = [migrations.RunPython(forward)]\n")
     data_schema = ere.analyze_schema(django_dir)
