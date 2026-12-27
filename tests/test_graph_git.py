@@ -90,6 +90,25 @@ def test_causal_graph_builds_confidence_tagged_graph_and_blast_cone(tmp_path: Pa
     assert graph.parse_diff_paths("+++ b/src/a.py\n--- a/src/a.py\n") == ["src/a.py"]
 
 
+def test_graph_html_escapes_untrusted_metadata_and_dynamic_labels(tmp_path: Path) -> None:
+    malicious_name = "<img src=x onerror=alert(1)>"
+    payload = {
+        "project": str(tmp_path / malicious_name),
+        "generated_at": "<svg>",
+        "stats": {"files_total": "<b>", "edges_shown": "<b>", "files_shown": "<b>", "max_nodes": "<b>", "inferred_edges": "<b>"},
+        "nodes": [{"id": "</script><script>alert(1)</script>"}],
+    }
+    rendered = graph.render_html(payload)
+
+    assert "&lt;img src=x onerror=alert(1)&gt;" in rendered
+    assert "&lt;svg&gt;" in rendered
+    assert "\\u003c/script\\u003e" in rendered
+    assert "<img src=x onerror=alert(1)>" not in rendered
+    assert "</script><script>alert(1)" not in rendered
+    assert "const esc =" in rendered
+    for escaped_slot in ("${esc(other)}", "${esc(h.path)}", "${esc(c.label)}", "${esc(x)}", "${esc(t)}"):
+        assert escaped_slot in rendered
+
 def test_causal_graph_auto_updates_when_files_change_and_respects_max_nodes(tmp_path: Path) -> None:
     project = make_repo_project(tmp_path / "autograph")
     first = graph.build_and_write(project, html=True)
