@@ -390,30 +390,48 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
     }
 
 
+def _project_local_path(project: Path, candidate: Path) -> Path | None:
+    """Return a canonical path only when it stays within the project root."""
+    try:
+        root = project.expanduser().resolve()
+        resolved = candidate.expanduser().resolve(strict=False)
+        resolved.relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return resolved
+
+
 def _discover_migration_files(project: Path, explicit: list[str] | None = None) -> list[Path]:
+    root = project.expanduser().resolve()
     if explicit:
         found: list[Path] = []
         for raw in explicit:
             candidate = Path(raw)
             if not candidate.is_absolute():
-                candidate = project / candidate
-            candidate = candidate.expanduser().resolve()
+                candidate = root / candidate
+            candidate = _project_local_path(root, candidate)
+            if candidate is None:
+                continue
             if candidate.is_file():
                 found.append(candidate)
             elif candidate.is_dir():
-                found.extend(sorted(p for p in candidate.rglob("*") if p.is_file() and p.suffix.lower() in {".py", ".sql"} and p.name != "__init__.py"))
+                for path in sorted(candidate.rglob("*")):
+                    if not path.is_file() or path.suffix.lower() not in {".py", ".sql"} or path.name == "__init__.py":
+                        continue
+                    local = _project_local_path(root, path)
+                    if local is not None:
+                        found.append(local)
         return sorted(set(found))
     found = []
-    for path in _files(project):
-        rel = _rel(project, path).lower()
+    for path in _files(root):
+        rel = _rel(root, path).lower()
         if not rel or any(part in SKIP_PARTS for part in Path(rel).parts):
             continue
-        if path.suffix.lower() == ".py" and re.search(r"(^|/)migrations/.+\.py$", rel) and path.name != "__init__.py":
+        if path.suffix.lower() == ".py" and re.search(r"(^|/)migrations/.+\\.py$", rel) and path.name != "__init__.py":
             found.append(path)
         elif path.suffix.lower() == ".sql" and (re.search(r"(^|/)(migrations?|db/migrate|sql)/", rel) or re.search(r"(migrate|migration|schema|alter|drop|create_table)", path.name.lower())):
             found.append(path)
     return sorted(set(found))
-
 
 def analyze_schema(project_path: str | Path, *, migration_files: list[str] | None = None, backup_verified: bool = False, scanned: dict[str, Any] | None = None) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
