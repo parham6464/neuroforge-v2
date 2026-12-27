@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
+import stat
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -538,3 +540,7 @@ def test_write_json_atomically_replaces_under_concurrent_writers(tmp_path: Path)
     saved = json.loads(target.read_text(encoding="utf-8"))
     assert isinstance(saved["index"], int) and len(saved["payload"]) == 2048
     assert list(tmp_path.glob(".state.json.*.tmp")) == []
+    if os.name != "nt":
+        target.chmod(0o600)
+        nfutil.write_json(target, {"index": -1, "payload": "private"})
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
