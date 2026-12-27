@@ -8,7 +8,6 @@ not promised for external/nondeterministic services.
 """
 from __future__ import annotations
 
-import hashlib
 import uuid
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -23,6 +22,7 @@ def _ledger(project: Path) -> Path:
 
 def _event_id(kind: str, ts: str, count: int) -> str:
     # UUIDs avoid collisions when independent processes append at the same time.
+    del kind, ts, count
     return "evt-" + uuid.uuid4().hex[:16]
 
 
