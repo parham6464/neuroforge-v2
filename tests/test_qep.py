@@ -501,7 +501,9 @@ def test_qep_cli_mcp_planner_integration(tmp_path: Path) -> None:
     # review CLI (T2 not verified yet; T1 already verified → re-claiming VERIFIED by agent passes rules but check review)
     r = run_cli(["qep", "review", "--project", str(proj), "--outputs", str(outputs_file), "--no-apply", "--json"])
     rv = json.loads(r.stdout.decode("utf-8"))
-    assert r.returncode == 0 and rv["review_passed"] is True and rv["integrated"] == ["T1"]
+    assert r.returncode == 0 and rv["review_passed"] is True
+    assert rv["accepted"] == ["T1"] and rv["integrated"] == [] and rv["applied"] == []
+    assert rv["integration_status"] == "PREVIEW_ONLY"
     # report CLI
     r = run_cli(["qep", "report", "--project", str(proj), "--json"])
     rp = json.loads(r.stdout.decode("utf-8"))
