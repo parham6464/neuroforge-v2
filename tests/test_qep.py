@@ -166,7 +166,7 @@ def test_qep_test_c_dependencies_cycles_and_premature_completion(tmp_path: Path)
     r = qep.update_task(proj, "B", "IMPLEMENTED", note="wrote endpoint", evidence=["api.py edited"])
     assert r["ok"] is True and r["state"] == "IMPLEMENTED"
     r = qep.update_task(proj, "C", "VERIFIED", evidence=["tests ran"], checks={"tests_pass": True})
-    assert r["ok"] is False and r["pending_dependencies"] == ["B"]
+    assert r["ok"] is False and "invalid_transition" in r["error"]
     r = qep.update_task(proj, "B", "VERIFIED", evidence=["pytest tests/test_api.py -q: 7 passed"], checks={"tests_pass": True})
     assert r["ok"] is True
     r = qep.update_task(proj, "C", "VERIFIED", evidence=["pytest tests/test_integration.py -q: 3 passed"], checks={"tests_pass": True})
@@ -466,6 +466,9 @@ def test_qep_cli_mcp_planner_integration(tmp_path: Path) -> None:
     # update dependency before T1 → exit 1
     r = run_cli(["qep", "update", "--project", str(proj), "--task-id", "T2", "--state", "IMPLEMENTED", "--note", "started", "--json"])
     assert r.returncode == 1
+    # implementation must be recorded before verification
+    r = run_cli(["qep", "update", "--project", str(proj), "--task-id", "T1", "--state", "IMPLEMENTED", "--evidence", "login endpoint implemented", "--json"])
+    assert r.returncode == 0, r.stdout.decode("utf-8", "replace")
     # update T1 verified with evidence+checks → exit 0
     r = run_cli(["qep", "update", "--project", str(proj), "--task-id", "T1", "--state", "VERIFIED", "--evidence", "pytest tests/test_login.py: 4 passed", "--checks", '{"tests": true}', "--json"])
     assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
