@@ -827,6 +827,7 @@ def _safe_handoff_file(project: Path, raw_path: str) -> Path | None:
         return None
     return resolved
 
+
 def _create_handoff_unlocked(project: str | Path, *, objective: str = "", decisions: list[Any] | None = None, discoveries: list[Any] | None = None, open_questions: list[Any] | None = None, blockers: list[Any] | None = None, evidence: list[Any] | None = None, files_touched: list[str] | None = None) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
@@ -880,6 +881,7 @@ def create_handoff(project: str | Path, *, objective: str = "", decisions: list[
             open_questions=open_questions, blockers=blockers, evidence=evidence, files_touched=files_touched,
         )
 
+
 def _resume_from_handoff_unlocked(project: str | Path) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     handoff = read_json(_qep_dir(project) / "handoff.json", None)
@@ -887,7 +889,10 @@ def _resume_from_handoff_unlocked(project: str | Path) -> dict[str, Any]:
         return {"ok": False, "domain": "QEP", "error": "no_handoff: create one with `qep handoff` first."}
     changed_files: list[str] = []
     missing_files: list[str] = []
-    for rel, info in (handoff.get("files_tracked") or {}).items():
+    tracked_files = handoff.get("files_tracked") or {}
+    if not isinstance(tracked_files, dict):
+        tracked_files = {}
+    for rel, info in tracked_files.items():
         info = info if isinstance(info, dict) else {}
         p = _safe_handoff_file(project, str(rel))
         if p is None or info.get("blocked"):
