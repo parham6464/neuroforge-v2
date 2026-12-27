@@ -176,8 +176,14 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
 
 
 def _request_key(payload: dict[str, Any]) -> str:
-    parts = [payload.get("actor"), payload.get("tool"), payload.get("action"), payload.get("path"), payload.get("command"), payload.get("network")]
-    return hashlib.sha1(json.dumps(parts, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:20]
+    # Bind approval identity to every security-relevant input. Omitting environment
+    # or external side-effect flags would let an approval cross operation contexts.
+    parts = [
+        payload.get("actor"), payload.get("tool"), payload.get("action"),
+        payload.get("path"), payload.get("command"), payload.get("network"),
+        bool(payload.get("external")), str(payload.get("environment") or "").strip().lower(),
+    ]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
 
 
 def _approvals(project: Path) -> list[dict[str, Any]]:
@@ -236,9 +242,12 @@ def evaluate(
     if decision == "require_approval":
         key = _request_key(payload)
         approvals = _approvals(project)
-        matched = next((a for a in reversed(approvals) if a.get("request_id") in {approval_id, key}), None) if approval_id else None
-        if not approval_id:
-            matched = next((a for a in reversed(approvals) if a.get("request_id") == key), None) if matched is None else matched
+        # An approval record must always match this exact operation fingerprint.
+        # approval_id is only a confirmation handle; it must never authorize a
+        # different operation merely because it references some other approval.
+        matched = next((a for a in reversed(approvals) if a.get("request_id") == key), None)
+        if approval_id and approval_id != key:
+            reasons.insert(0, "approval_id does not match the current operation fingerprint")
         if matched and (cls["risk_level"] < 3 or matched.get("acknowledge_critical")):
             decision = "allow"
             reasons.insert(0, f"approved by {matched.get('approved_by')} at {matched.get('approved_at')}")
