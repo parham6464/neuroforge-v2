@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from html import escape as html_escape
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Any
@@ -590,6 +591,7 @@ h1{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:800;letter-spacing
 <script>
 (function(){
   const G = JSON.parse(document.getElementById('graph-data').textContent);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const svg = document.getElementById('graph');
   const NS = 'http://www.w3.org/2000/svg';
   const W = 900, H = 640;
@@ -677,10 +679,10 @@ h1{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:800;letter-spacing
     body.className=''; body.innerHTML='';
     const path=document.createElement('div'); path.className='path'; path.textContent=n.id; body.append(path);
     const kv=document.createElement('div'); kv.className='kv';
-    kv.innerHTML=`<div><span>Imported by (dependents)</span><b>${n.indegree}</b></div><div><span>Imports (dependencies)</span><b>${n.outdegree}</b></div><div><span>Language / kind</span><b>${n.language} · ${n.kind}</b></div><div><span>Subsystem</span><b>${(G.communities.find(c=>c.id===n.community)||{}).label||('group '+n.community)}</b></div><div><span>Hottest path</span><b>${n.hot?'yes':'no'}</b></div>`;
+    const subsystem = (G.communities.find(c=>c.id===n.community)||{}).label||('group '+n.community); kv.innerHTML=`<div><span>Imported by (dependents)</span><b>${esc(n.indegree)}</b></div><div><span>Imports (dependencies)</span><b>${esc(n.outdegree)}</b></div><div><span>Language / kind</span><b>${esc(n.language)} · ${esc(n.kind)}</b></div><div><span>Subsystem</span><b>${esc(subsystem)}</b></div><div><span>Hottest path</span><b>${n.hot?'yes':'no'}</b></div>`;
     body.append(kv);
     if(n.routes&&n.routes.length){const r=document.createElement('div');r.className='chips';n.routes.forEach(p=>{const s=document.createElement('span');s.className='chip';s.textContent=p;r.append(s);});body.append(r);}
-    const addList=(title,list,arrow,cls)=>{ if(!list.length) return; const h=document.createElement('div'); h.style.cssText='margin-top:10px;color:#9db2d2;font-size:11px;letter-spacing:.08em;font-weight:700'; h.textContent=title; body.append(h); list.slice(0,18).forEach(e=>{const other=e.source===selected?e.target:e.source; const b=document.createElement('button'); b.className='nbr'; b.innerHTML=`<span class="${cls}">${arrow}</span> ${other} <span style="color:#6f86a8;font-size:10.5px"> (${e.kind}, ${e.confidence})</span>`; b.onclick=()=>selectNode(other); body.append(b);}); if(list.length>18){const m=document.createElement('div');m.className='empty';m.textContent='…and '+(list.length-18)+' more';body.append(m);} };
+    const addList=(title,list,arrow,cls)=>{ if(!list.length) return; const h=document.createElement('div'); h.style.cssText='margin-top:10px;color:#9db2d2;font-size:11px;letter-spacing:.08em;font-weight:700'; h.textContent=title; body.append(h); list.slice(0,18).forEach(e=>{const other=e.source===selected?e.target:e.source; const b=document.createElement('button'); b.className='nbr'; b.innerHTML=`<span class="${esc(cls)}">${esc(arrow)}</span> ${esc(other)} <span style="color:#6f86a8;font-size:10.5px"> (${esc(e.kind)}, ${esc(e.confidence)})</span>`; b.onclick=()=>selectNode(other); body.append(b);}); if(list.length>18){const m=document.createElement('div');m.className='empty';m.textContent='…and '+(list.length-18)+' more';body.append(m);} };
     addList('IMPORTED BY', a.in, '←', 'arrow-in');
     addList('IMPORTS', a.out, '→', 'arrow-out');
     draw();
@@ -696,12 +698,12 @@ h1{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:800;letter-spacing
   document.getElementById('zoom-fit').onclick=()=>{view.x=0;view.y=0;view.w=W;view.h=H;applyView();};
   // hot list
   const hotList=document.getElementById('hot-list');
-  (G.hot_files||[]).forEach(h=>{const b=document.createElement('button'); b.className='hot'; b.innerHTML=`<span class="flame">🔥</span><span class="nm" title="${h.path}">${h.label}</span><span class="ct">${h.indegree}</span>`; b.onclick=()=>{selectNode(h.path); if(!selected) return;}; hotList.append(b);});
+  (G.hot_files||[]).forEach(h=>{const b=document.createElement('button'); b.className='hot'; b.innerHTML=`<span class="flame">🔥</span><span class="nm" title="${esc(h.path)}">${esc(h.label)}</span><span class="ct">${esc(h.indegree)}</span>`; b.onclick=()=>{selectNode(h.path); if(!selected) return;}; hotList.append(b);});
   if(!(G.hot_files||[]).length){document.getElementById('hot-list').innerHTML='<div class="empty">No import edges found; the graph has isolated files only.</div>';}
-  const comm=document.getElementById('communities'); (G.communities||[]).slice(0,10).forEach(c=>{const d=document.createElement('div'); d.className='comm'; d.innerHTML=`<b title="${c.label}">${c.label}</b><span>${c.size}</span>`; comm.append(d);});
+  const comm=document.getElementById('communities'); (G.communities||[]).slice(0,10).forEach(c=>{const d=document.createElement('div'); d.className='comm'; d.innerHTML=`<b title="${esc(c.label)}">${esc(c.label)}</b><span>${esc(c.size)}</span>`; comm.append(d);});
   // examples
   const ex=document.getElementById('examples'); const exTitle=document.createElement('div'); exTitle.className='empty'; exTitle.style.marginTop='10px'; exTitle.innerHTML='<b style="color:#e7f0ff">TRY AN EXAMPLE (CLICK TO LOAD)</b>'; ex.append(exTitle);
-  (G.hot_files||[]).slice(0,4).forEach(h=>{const b=document.createElement('button'); b.className='ex'; const date='diff --git a/'+h.path+' b/'+h.path+'\n--- a/'+h.path+'\n+++ b/'+h.path+'\n@@ -1 +1 @@\n-// old line\n+// changed line\n'; b.innerHTML=`<span>${h.label}</span><small>${h.indegree} importer${h.indegree===1?'':'s'} · click to load</small>`; b.onclick=()=>{document.getElementById('diff-box').value=date; analyzeDiff();}; ex.append(b);});
+  (G.hot_files||[]).slice(0,4).forEach(h=>{const b=document.createElement('button'); b.className='ex'; const date='diff --git a/'+h.path+' b/'+h.path+'\n--- a/'+h.path+'\n+++ b/'+h.path+'\n@@ -1 +1 @@\n-// old line\n+// changed line\n'; b.innerHTML=`<span>${esc(h.label)}</span><small>${esc(h.indegree)} importer${h.indegree===1?'':'s'} · click to load</small>`; b.onclick=()=>{document.getElementById('diff-box').value=date; analyzeDiff();}; ex.append(b);});
   function parseDiffPaths(text){
     const out=[]; for(const raw of text.split(/\r?\n/)){ let p=null; let m;
       if((m=raw.match(/^diff --git a\/(.+?) b\/(.+)$/))) p=m[2];
@@ -719,12 +721,12 @@ h1{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:800;letter-spacing
     const ids=nodes.map(n=>n.id), idset=new Set(ids), byBase=new Map(); nodes.forEach(n=>{if(!byBase.has(n.short))byBase.set(n.short,[]);byBase.get(n.short).push(n.id);});
     const seeds=[], unknown=[];
     for(const p of paths){ const clean=p.replace(/^[ab]\//,''); if(idset.has(clean)){ if(!seeds.includes(clean)) seeds.push(clean); } else { const hits=byBase.get(clean.split('/').pop())||[]; if(hits.length===1){ if(!seeds.includes(hits[0])) seeds.push(hits[0]); } else unknown.push(p); } }
-    if(!seeds.length){ blast=null; draw(); out.innerHTML='<span class="warn">Changed files are not in the graph index:</span> '+unknown.slice(0,8).map(x=>'<code>'+x+'</code>').join(', ')+(unknown.length>8?' …':''); return; }
+    if(!seeds.length){ blast=null; draw(); out.innerHTML='<span class="warn">Changed files are not in the graph index:</span> '+unknown.slice(0,8).map(x=>'<code>'+esc(x)+'</code>').join(', ')+(unknown.length>8?' …':''); return; }
     const cone=new Set(), levels=new Map(seeds.map(s=>[s,0])), q=seeds.slice(), used=[];
     while(q.length){ const t=q.shift(); const lv=levels.get(t); if(lv>=6) continue; for(const e of (reverse.get(t)||[])){ used.push(e); if(levels.has(e.source)) continue; levels.set(e.source,lv+1); cone.add(e.source); q.push(e.source); } }
     blast={seeds, cone:[...cone], edges:used};
     const affectedTests=[...cone].filter(f=>(byId.get(f).kind==='test')).concat(seeds.filter(f=>byId.get(f).kind==='test'));
-    out.innerHTML=`<span class="ok"><b>${seeds.length} changed file(s)</b> → <b>${cone.size}</b> dependent file(s)</span>`+(affectedTests.length?`<br>Related tests: ${[...new Set(affectedTests)].map(t=>'<code>'+t+'</code>').join(', ')}`:'')+(unknown.length?`<br><span class="warn">Not indexed:</span> ${unknown.slice(0,6).map(x=>'<code>'+x+'</code>').join(', ')}`:'')+'<br><span style="color:#8ea1c2">Red = diff seeds · orange = blast cone (files that depend on them)</span>';
+    out.innerHTML=`<span class="ok"><b>${esc(seeds.length)} changed file(s)</b> → <b>${esc(cone.size)} dependent file(s)</b></span>`+(affectedTests.length?`<br>Related tests: ${[...new Set(affectedTests)].map(t=>'<code>'+esc(t)+'</code>').join(', ')}`:'')+(unknown.length?`<br><span class="warn">Not indexed:</span> ${unknown.slice(0,6).map(x=>'<code>'+esc(x)+'</code>').join(', ')}`:'')+'<br><span style="color:#8ea1c2">Red = diff seeds · orange = blast cone (files that depend on them)</span>';
     if(!selected) selectNode(null); draw();
   }
   document.getElementById('diff-go').onclick=analyzeDiff;
@@ -741,17 +743,24 @@ h1{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:800;letter-spacing
 
 def render_html(graph: dict[str, Any]) -> str:
     payload = {k: v for k, v in graph.items() if k not in {"file_stats", "html"}}
-    data_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    project_name = re.sub(r"\s+", " ", Path(graph.get("project") or "project").name or "project")
+    data_json = (
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+    project_name = html_escape(re.sub(r"\s+", " ", Path(graph.get("project") or "project").name or "project"), quote=True)
     s = graph["stats"]
     return (
         _HTML_TEMPLATE
         .replace("__PROJECT_NAME__", project_name)
-        .replace("__GENERATED_AT__", str(graph.get("generated_at") or "")[:19].replace("T", " ") + " UTC")
-        .replace("__FILES__", str(s["files_total"]))
-        .replace("__EDGES__", str(s["edges_shown"]))
-        .replace("__SHOWN__", f"{s['files_shown']} / {s['max_nodes']}")
-        .replace("__INFERRED__", str(s["inferred_edges"]))
+        .replace("__GENERATED_AT__", html_escape(str(graph.get("generated_at") or "")[:19].replace("T", " ") + " UTC", quote=True))
+        .replace("__FILES__", html_escape(str(s["files_total"]), quote=True))
+        .replace("__EDGES__", html_escape(str(s["edges_shown"]), quote=True))
+        .replace("__SHOWN__", html_escape(str(s["files_shown"]) + " / " + str(s["max_nodes"]), quote=True))
+        .replace("__INFERRED__", html_escape(str(s["inferred_edges"]), quote=True))
         .replace("__GRAPH_JSON__", data_json)
     )
 
