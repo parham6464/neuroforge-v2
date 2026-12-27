@@ -960,3 +960,30 @@ def test_qep_review_preview_is_not_integration_and_check_lists_are_rejected(tmp_
     assert task["checks"] == {}
     verified = qep.update_task(project, "A", "VERIFIED", evidence=["independent pytest execution: 3 passed"], checks={"tests": True})
     assert verified["ok"] is True and qep.execution_status(project)["tasks"]["A"]["state"] == "VERIFIED"
+
+
+
+def test_qep_handoff_create_and_resume_use_process_local_thread_guard(tmp_path: Path, monkeypatch) -> None:
+    project = tmp_path / "handoff-thread-guard"
+    project.mkdir()
+
+    class TrackingGuard:
+        entered = 0
+
+        def __enter__(self):
+            self.entered += 1
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+    guard = TrackingGuard()
+    monkeypatch.setattr(qep, "_EXECUTION_THREAD_LOCK", guard)
+
+    created = qep.create_handoff(project, objective="Preserve context across sessions")
+    assert created["ok"] is True
+    assert guard.entered == 1
+
+    resumed = qep.resume_from_handoff(project)
+    assert resumed["ok"] is True
+    assert guard.entered == 2
