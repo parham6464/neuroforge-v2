@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from urllib.parse import urlsplit
 
 from . import __version__, trust
 from .security import security_scan
+from .nfutil import write_json
 
 DEFAULT_TIMEOUT = 300
 
@@ -376,7 +378,7 @@ def run_verify(
     evidence_dir.mkdir(parents=True, exist_ok=True)
     safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", label or "verify").strip("-") or "verify"
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    evidence_file = evidence_dir / f"{safe_label}-{stamp}-{os.getpid()}.json"
+    evidence_file = evidence_dir / f"{safe_label}-{stamp}-{os.getpid()}-{uuid.uuid4().hex[:12]}.json"
     payload: dict[str, Any] = {
         "engine": "neuroforge-v2-icm",
         "engine_version": __version__,
