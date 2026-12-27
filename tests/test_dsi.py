@@ -134,6 +134,38 @@ def test_dsi_inventory_structure_graphs_architecture_and_artifacts(tmp_path: Pat
     assert saved_catalog["total_features"] == len(bundle["features"])
 
 
+def test_dsi_rejects_artifact_and_cache_paths_inside_source_or_target(tmp_path: Path) -> None:
+    from neuroforge import dsi
+
+    source = make_source_repo(tmp_path / "source")
+    target = tmp_path / "target"
+    target.mkdir()
+    source_files_before = sorted(path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file())
+
+    source_output = dsi.run_dsi(source, output_dir=source)
+    assert source_output["ok"] is False and source_output["error"] == "unsafe_output_path"
+    assert not (source / "SOURCE_INVENTORY.json").exists()
+
+    nested_source_output = dsi.run_dsi(source, output_dir=source / "reports")
+    assert nested_source_output["ok"] is False and nested_source_output["error"] == "unsafe_output_path"
+    assert not (source / "reports").exists()
+
+    target_output = dsi.run_dsi(source, target=target, output_dir=target / "dsi")
+    assert target_output["ok"] is False and target_output["error"] == "unsafe_output_path"
+    assert not (target / "dsi").exists()
+
+    source_cache = dsi.run_dsi(source, cache_dir=source / ".cache")
+    assert source_cache["ok"] is False and source_cache["error"] == "unsafe_output_path"
+    assert not (source / ".cache").exists()
+
+    target_cache = dsi.run_dsi(source, target=target, cache_dir=target / ".dsi-cache")
+    assert target_cache["ok"] is False and target_cache["error"] == "unsafe_output_path"
+    assert not (target / ".dsi-cache").exists()
+
+    source_files_after = sorted(path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file())
+    assert source_files_after == source_files_before
+
+
 def test_dsi_broad_feature_discovery_evaluation_and_documentation_claims(tmp_path: Path) -> None:
     from neuroforge import dsi
 
