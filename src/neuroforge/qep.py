@@ -988,6 +988,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     outputs = [dict(o) for o in (outputs or []) if isinstance(o, dict)]
     rejected: list[dict[str, Any]] = []
     integrated: list[str] = []
+    accepted_task_ids: list[str] = []
     conflicts: list[dict[str, Any]] = []
     duplicates: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
@@ -1028,7 +1029,10 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         ev = o.get("evidence") or []
         if isinstance(ev, str):
             ev = [ev] if ev.strip() else []
-        checks = o.get("checks") if isinstance(o.get("checks"), dict) else ({c: True for c in (o.get("checks") or []) if str(c).strip()} if isinstance(o.get("checks"), list) else {})
+        raw_checks = o.get("checks")
+        checks = raw_checks if isinstance(raw_checks, dict) else {}
+        if raw_checks is not None and not isinstance(raw_checks, dict):
+            reasons.append("acceptance_checks_must_be_boolean_map")
         failed = [k for k, v in checks.items() if v is not True]
         files = [str(f).replace("\\", "/") for f in (o.get("changed_files") or []) if str(f).strip()]
         if claimed in {"VERIFIED", "IMPLEMENTED"} and execution is not None and tid in execution["tasks"]:
@@ -1052,8 +1056,8 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
             rejected.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "reasons": reasons})
         else:
             accepted_outputs.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "evidence": ev, "checks": checks, "notes": str(o.get("notes") or "")})
-            if tid and tid not in integrated:
-                integrated.append(tid)
+            if tid and tid not in accepted_task_ids:
+                accepted_task_ids.append(tid)
 
     applied: list[dict[str, Any]] = []
     apply_errors: list[dict[str, Any]] = []
@@ -1085,19 +1089,26 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         # accepted tasks blocked by conflict are removed from integrated list (not integrated until resolved)
         unresolved = {owner["task_id"] for c in conflicts for owner in c["owners"]} | dup_tids
         apply_error_tids = {str(item.get("task_id") or "") for item in apply_errors}
-        integrated = [tid for tid in integrated if tid not in unresolved and tid not in apply_error_tids]
+        integrated = [str(item["task_id"]) for item in applied if str(item.get("task_id") or "") not in unresolved and str(item.get("task_id") or "") not in apply_error_tids]
 
     ok = not rejected and not conflicts and not duplicates and not apply_errors
+    integration_status = (
+        "PREVIEW_ONLY" if not apply
+        else "PARTIAL" if apply_errors or len(applied) < len(accepted_task_ids)
+        else "APPLIED" if applied
+        else "NOT_APPLIED"
+    )
     return {
-        "ok": True, "domain": "QEP", "action": "review", "integrated": integrated, "rejected": rejected, "conflicts": conflicts, "duplicates": duplicates, "warnings": warnings,
+        "ok": True, "domain": "QEP", "action": "review",
+        "accepted": accepted_task_ids, "integrated": integrated,
+        "rejected": rejected, "conflicts": conflicts, "duplicates": duplicates, "warnings": warnings,
         "applied": applied, "apply_errors": apply_errors, "review_passed": ok,
-        "integration_checklist": ["Inspect actual diffs, not only agent summaries.", "Re-run tests for combined integration (not only per-agent tests).", "Resolve conflicting edits and duplicated work before marking VERIFIED.", "Check each task's own acceptance criteria and evidence.", "Delegation never transfers quality responsibility: rejected claims stay unverified."],
+        "integration_status": integration_status,
+        "review_scope": "structural_agent_report_review_only",
+        "checks_executed": False,
+        "evidence_provenance": "agent_reported_not_independently_executed",
+        "integration_checklist": ["Inspect actual diffs, not only agent summaries.", "Re-run tests for combined integration (not only per-agent tests).", "Resolve conflicting edits and duplicated work before marking VERIFIED.", "Check task acceptance criteria and evidence.", "Delegation never transfers quality responsibility: rejected claims stay unverified."],
     }
-
-
-# ---------------------------------------------------------------------------------------------
-# Planner advice & report
-# ---------------------------------------------------------------------------------------------
 
 
 def planner_advice(project: str | Path, request: str) -> dict[str, Any]:
