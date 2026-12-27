@@ -216,7 +216,7 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert block_comment["operations"][0]["line"] == 2
 
     dollar_quoted_body = ere.analyze_sql_text(
-        "DO $ BEGIN RAISE NOTICE 'DROP TABLE ghost;'; END $;\nDROP TABLE real;"
+        "DO $body$ BEGIN RAISE NOTICE 'DROP TABLE ghost;'; END $body$;\nDROP TABLE real;"
     )
     assert [op["op"] for op in dollar_quoted_body["operations"]] == ["OTHER_SQL", "DROP_TABLE"]
     assert dollar_quoted_body["operations"][1]["line"] == 2
