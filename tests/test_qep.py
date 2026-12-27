@@ -623,3 +623,22 @@ def test_qep_agent_review_rejects_non_true_checks_and_unapplied_tasks(tmp_path: 
     assert any("dependencies_not_verified" in reason for item in dependent["rejected"] for reason in item["reasons"])
     assert qep.execution_status(proj)["tasks"]["B"]["state"] == "NOT_STARTED"
 
+def test_qep_agent_review_without_execution_cannot_claim_integration(tmp_path: Path) -> None:
+    proj = tmp_path / "review-without-execution"
+    proj.mkdir()
+    result = qep.review_agent_outputs(
+        proj,
+        [{
+            "task_id": "A",
+            "agent": "agent-without-plan",
+            "claimed_state": "VERIFIED",
+            "changed_files": ["a.py"],
+            "evidence": ["pytest: 1 passed"],
+            "checks": {"tests": True},
+        }],
+        apply=False,
+    )
+    assert result["review_passed"] is False
+    assert result["integrated"] == []
+    assert result["rejected"][0]["reasons"] == ["no_active_execution"]
+
