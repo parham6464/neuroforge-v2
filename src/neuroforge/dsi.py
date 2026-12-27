@@ -206,10 +206,17 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
         # terminal prompts, or ambient repository selectors into this network action.
         git_env = os.environ.copy()
         for key in list(git_env):
-            if key.startswith("GIT_CONFIG_KEY_") or key.startswith("GIT_CONFIG_VALUE_") or key in {
-                "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE",
-                "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            }:
+            upper = key.upper()
+            if (
+                key.startswith("GIT_CONFIG_KEY_")
+                or key.startswith("GIT_CONFIG_VALUE_")
+                or upper in {
+                    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE",
+                    "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                    "GIT_ASKPASS", "SSH_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND",
+                    "GIT_SSL_NO_VERIFY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+                }
+            ):
                 git_env.pop(key, None)
         git_env.update({
             "GIT_CONFIG_NOSYSTEM": "1",
