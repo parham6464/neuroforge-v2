@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import re
+import threading
+from contextlib import contextmanager
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -171,10 +173,46 @@ def semver_tuple(value: str) -> tuple[int, int, int] | None:
     return int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0)
 
 
+# A process-local guard is needed in addition to OS locks because Windows byte-range
+# locks do not serialize threads in the same process.
+_APPEND_JSONL_THREAD_LOCK = threading.RLock()
+
+
+@contextmanager
+def _append_jsonl_process_lock(path: Path):
+    lock_path = path.with_name(path.name + ".lock")
+    with lock_path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0, os.SEEK_END)
+            if lock.tell() == 0:
+                lock.write(b"\\0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
 def append_jsonl(path: Path, record: dict[str, Any]) -> None:
+    """Append one complete JSONL record, serialized across threads and processes."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    with _APPEND_JSONL_THREAD_LOCK, _append_jsonl_process_lock(path):
+        with path.open("a", encoding="utf-8", newline="\\n") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            handle.flush()
 
 
 def read_jsonl(path: Path, limit: int = 5000) -> list[dict[str, Any]]:
