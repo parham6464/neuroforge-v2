@@ -55,18 +55,24 @@ def record_event(project: str | Path, kind: str, **data: Any) -> dict[str, Any]:
 
 
 def record_verify(project: str | Path, verify_payload: dict[str, Any], *, trusted_runner: bool = False) -> dict[str, Any]:
-    gate = verify_payload.get("gate") or {}
+    gate_payload = verify_payload.get("gate")
+    gate = gate_payload if isinstance(gate_payload, dict) else {}
+    checks_payload = verify_payload.get("checks")
+    checks = checks_payload if isinstance(checks_payload, list) else []
+    findings_payload = verify_payload.get("findings")
+    findings = findings_payload if isinstance(findings_payload, list) else []
     return _record_event(project, "verify.result", {
         "label": verify_payload.get("label"),
         "status": verify_payload.get("status"),
         "gate": gate.get("status"),
         "summary": gate.get("summary"),
-        "checks": [{"name": c.get("name"), "required": c.get("required"), "status": c.get("status"), "reason": c.get("reason")} for c in verify_payload.get("checks") or []],
-        "findings_count": len(verify_payload.get("findings") or []),
+        "checks": [{"name": item.get("name"), "required": item.get("required"), "status": item.get("status"), "reason": item.get("reason")} for item in checks if isinstance(item, dict)],
+        "findings_count": len(findings),
         "evidence_file": verify_payload.get("evidence_file", ""),
         "duration_ms": verify_payload.get("duration_ms"),
-        "source": "neuroforge.verify.run" if trusted_runner else "external_assertion",
+        "source": "neuroforge.verify.run" if trusted_runner is True else "external_assertion",
     })
+
 
 def record_decision(project: str | Path, decision: str, *, assumptions: list[str] | None = None, evidence: list[str] | None = None, task: str = "") -> dict[str, Any]:
     return record_event(project, "decision", decision=decision, assumptions=assumptions or [], evidence=evidence or [], task=task)
