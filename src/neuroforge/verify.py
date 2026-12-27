@@ -70,6 +70,7 @@ def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT, *, pro
             "duration_ms": duration_ms,
             "stdout_preview": _preview(stdout),
             "stderr_preview": _preview(stderr),
+            "trust_decision": decision,
         }
     except subprocess.TimeoutExpired as exc:
         duration_ms = int((time.perf_counter() - started) * 1000)
@@ -81,6 +82,7 @@ def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT, *, pro
             "duration_ms": duration_ms,
             "stdout_preview": _preview(out),
             "stderr_preview": _preview((err + f"\nTimed out after {timeout}s").strip()),
+            "trust_decision": decision,
         }
     except OSError as exc:
         return {
@@ -89,6 +91,7 @@ def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT, *, pro
             "duration_ms": int((time.perf_counter() - started) * 1000),
             "stdout_preview": "",
             "stderr_preview": f"Could not start command: {type(exc).__name__}: {exc}",
+            "trust_decision": decision,
         }
 
 
