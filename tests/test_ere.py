@@ -197,6 +197,30 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     multiline = ere.analyze_sql_text("-- schema cleanup\n\nTRUNCATE TABLE orders;\n\nDROP VIEW active_orders;")
     assert [op["line"] for op in multiline["operations"]] == [3, 5]
 
+    # Comment markers and semicolons inside quoted literals must not hide later DDL.
+    inline_comment_marker = ere.analyze_sql_text(
+        "INSERT INTO audit_log(message) VALUES ('-- not a comment'); DROP TABLE users;"
+    )
+    assert [op["op"] for op in inline_comment_marker["operations"]] == ["DATA_BACKFILL_OR_MUTATION", "DROP_TABLE"]
+    assert inline_comment_marker["operations"][1]["line"] == 1
+    literal_semicolon = ere.analyze_sql_text(
+        "INSERT INTO audit_log(message) VALUES ('text; DROP TABLE ghost; still text');"
+    )
+    assert len(literal_semicolon["operations"]) == 1
+    assert literal_semicolon["operations"][0]["op"] == "DATA_BACKFILL_OR_MUTATION"
+
+    block_comment = ere.analyze_sql_text("/* ignored; DROP TABLE ghost */\nDROP TABLE real;")
+    assert len(block_comment["operations"]) == 1
+    assert block_comment["operations"][0]["op"] == "DROP_TABLE"
+    assert block_comment["operations"][0]["table"] == "real"
+    assert block_comment["operations"][0]["line"] == 2
+
+    dollar_quoted_body = ere.analyze_sql_text(
+        "DO $ BEGIN RAISE NOTICE 'DROP TABLE ghost;'; END $;\nDROP TABLE real;"
+    )
+    assert [op["op"] for op in dollar_quoted_body["operations"]] == ["OTHER_SQL", "DROP_TABLE"]
+    assert dollar_quoted_body["operations"][1]["line"] == 2
+
     django_dir = tmp_path / "django_irreversible"
     _write(django_dir / "migrations" / "0001_data.py", "from django.db import migrations\n\n\ndef forward(apps, schema_editor):\n    pass\n\n\nclass Migration(migrations.Migration):\n    operations = [migrations.RunPython(forward)]\n")
     data_schema = ere.analyze_schema(django_dir)
