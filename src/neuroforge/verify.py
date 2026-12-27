@@ -12,9 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, trust
 from .security import security_scan
-from . import trust
 
 DEFAULT_TIMEOUT = 300
 
