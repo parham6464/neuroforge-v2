@@ -372,7 +372,7 @@ def _split_sql_statements(sql: str) -> list[tuple[str, int]]:
             continue
 
         if state in {"double_quote", "backtick", "bracket"}:
-            closing = "]" if state == "bracket" else ("\`" if state == "backtick" else '"')
+            closing = "]" if state == "bracket" else ("`" if state == "backtick" else '"')
             if ch == closing and nxt == closing:
                 buffer.extend((ch, nxt))
                 i += 2
@@ -423,7 +423,7 @@ def _split_sql_statements(sql: str) -> list[tuple[str, int]]:
             state = "double_quote"
             i += 1
             continue
-        if ch == "\`":
+        if ch == "`":
             if statement_line is None:
                 statement_line = line
             buffer.append(ch)
