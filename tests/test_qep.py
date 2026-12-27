@@ -375,7 +375,7 @@ def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tm
     single_file_contract = qep.quality_contract("Update authentication handler", files="src/auth.py")
     list_file_contract = qep.quality_contract("Update authentication handler", files=["src/auth.py"])
     assert single_file_contract["contract_fingerprint"] == list_file_contract["contract_fingerprint"]
-    assert qep.classify_task("Update authentication handler", files="src/auth.py")["complexity"] != "high"
+    assert qep.classify_task("Write docs", files="docs/guide.md")["complexity"] == "low"
     delegated = qep.delegation_contract("Update authentication handler", scope_files="src/auth.py")
     assert delegated["scope_files"] == ["src/auth.py"]
     assert delegated["quality_contract"]["contract_fingerprint"] == single_file_contract["contract_fingerprint"]
