@@ -169,6 +169,7 @@ def test_qep_test_c_dependencies_cycles_and_premature_completion(tmp_path: Path)
     assert r["ok"] is False and "invalid_transition" in r["error"]
     r = qep.update_task(proj, "B", "VERIFIED", evidence=["pytest tests/test_api.py -q: 7 passed"], checks={"tests_pass": True})
     assert r["ok"] is True
+    assert qep.update_task(proj, "C", "IMPLEMENTED", evidence=["integration tests prepared"])["ok"]
     r = qep.update_task(proj, "C", "VERIFIED", evidence=["pytest tests/test_integration.py -q: 3 passed"], checks={"tests_pass": True})
     assert r["ok"] is True and r["summary"]["all_tasks_verified"] is True and r["summary"]["verified"] == 3
     st = qep.execution_status(proj)

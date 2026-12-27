@@ -57,7 +57,7 @@ def test_init_creates_neurocode_and_neuroforge_without_overwriting_memory(tmp_pa
     second = json_cli(["init", "--project", str(proj), "--json"])
     assert ".neurocode" in second["existing"]
     assert Path(added["path"]).is_file()
-    found = json_cli(["memory", "search", "--project", str(proj), "SQLite", "--json"])
+    found = json_cli(["memory", "search", "SQLite", "--project", str(proj), "--json"])
     assert found["count"] == 1 and "SQLite" in found["items"][0]["title"]
 
 
