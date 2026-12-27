@@ -428,7 +428,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--project", "-p", default=os.getcwd())
     p.add_argument("--message", default="")
     p.add_argument("--ref", default="")
-    p.add_argument("--confirm", action="store_true")
+    p.add_argument("--confirm", action="store_true", help="Confirm the preview; destructive restore also requires a one-time Trust approval token")
+    p.add_argument("--approval-id", default="", help="One-time Trust approval token returned by the interactive local approval command")
     p.add_argument("--no-backup", action="store_true")
     p.add_argument("--allow-empty", action="store_true")
     p.add_argument("--limit", type=int, default=15)
@@ -1099,8 +1100,15 @@ def main(argv: list[str] | None = None) -> int:
                 payload = gitops.create_checkpoint(project, args.message, allow_empty=bool(args.allow_empty))
                 human = f"Git checkpoint: {payload.get('sha')}" if payload.get("ok") else f"Git checkpoint refused: {payload.get('error')}"
             else:
-                payload = gitops.restore(project, args.ref, confirm=bool(args.confirm), keep_backup=not args.no_backup)
-                human = f"Git restore: {payload.get('restored_to')}" if payload.get("ok") else f"Git restore: {payload.get('error')}"
+                payload = gitops.restore(
+                    project, args.ref, confirm=bool(args.confirm),
+                    keep_backup=not args.no_backup, approval_id=args.approval_id,
+                )
+                human = (
+                    f"Git restore: {payload.get('restored_to')}"
+                    if payload.get("ok")
+                    else f"Git restore: {payload.get('error')} request_id={payload.get('request_id') or 'n/a'}"
+                )
             _emit(payload, as_json, human)
             if not payload.get("ok"):
                 code = 1
