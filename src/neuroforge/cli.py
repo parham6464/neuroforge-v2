@@ -1154,7 +1154,12 @@ def main(argv: list[str] | None = None) -> int:
                     project, args.request_id, approved_by=args.approved_by,
                     note=args.note, acknowledge_critical=bool(args.acknowledge_critical),
                 )
-                human = f"Trust approval recorded for {args.request_id}" if payload.get("ok") else f"Trust approval rejected: {payload.get('error')}"
+                approval = payload.get("approval") or {}
+                human = (
+                    f"Trust approval recorded for {args.request_id}; "
+                    f"approval_id={approval.get('approval_id')} expires_at={approval.get('expires_at')}"
+                    if payload.get("ok") else f"Trust approval rejected: {payload.get('error')}"
+                )
             elif args.action == "audit-log":
                 payload = trust.audit_log(project, args.limit)
                 human = f"Trust audit log entries: {payload['count']}"
