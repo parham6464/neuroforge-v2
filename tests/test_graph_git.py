@@ -152,7 +152,12 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     ident = gitops.identity(project)
     assert ident["configured"] is True and ident["effective"] == {"name": "Project Owner", "email": "owner@example.com"}
     assert ident["agent_like_identity"] is False and ident["identity_changed"] is False
-    checkpoint = gitops.create_checkpoint(project, "chore: baseline before change")
+    checkpoint_request = gitops.create_checkpoint(project, "chore: baseline before change")
+    assert checkpoint_request["ok"] is False and checkpoint_request["requires_approval"] is True
+    checkpoint_token = _approve_restore(monkeypatch, project, checkpoint_request["request_id"])
+    checkpoint = gitops.create_checkpoint(
+        project, "chore: baseline before change", approval_id=checkpoint_token,
+    )
     assert checkpoint["ok"] is True and checkpoint["created"] is True
     assert checkpoint["author"] == {"name": "Project Owner", "email": "owner@example.com"}
     assert checkpoint["pushed"] is False
@@ -163,7 +168,12 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
 
     # second checkpoint with tracked modification
     (project / "app" / "core.py").write_text("VALUE = 2\n\n\ndef helper(x: int) -> int:\n    return x + VALUE\n", encoding="utf-8")
-    second = gitops.create_checkpoint(project, "feat: change core value")
+    second_request = gitops.create_checkpoint(project, "feat: change core value")
+    assert second_request["requires_approval"] is True
+    second_token = _approve_restore(monkeypatch, project, second_request["request_id"])
+    second = gitops.create_checkpoint(
+        project, "feat: change core value", approval_id=second_token,
+    )
     assert second["ok"] is True and second["sha"] != first_sha and second["files_checkpointed"] == 1
 
     # dirty work + untracked file: restore requires explicit confirm and preserves a safety stash
@@ -201,12 +211,26 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
 def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path, monkeypatch) -> None:
     project = make_repo_project(tmp_path / "cligit", git_repo=True)
     assert json.loads(run_cli(["git", "status", "--project", str(project), "--json"]).stdout.decode("utf-8"))["dirty"] is True
-    cp = run_cli(["git", "checkpoint", "--project", str(project), "--message", "chore: cli baseline", "--json"])
+    cp_request = run_cli(["git", "checkpoint", "--project", str(project), "--message", "chore: cli baseline", "--json"])
+    cp_request_data = json.loads(cp_request.stdout.decode("utf-8"))
+    assert cp_request.returncode == 1 and cp_request_data["requires_approval"] is True
+    cp_token = _approve_restore(monkeypatch, project, cp_request_data["request_id"])
+    cp = run_cli([
+        "git", "checkpoint", "--project", str(project), "--message", "chore: cli baseline",
+        "--approval-id", cp_token, "--json",
+    ])
     assert cp.returncode == 0, cp.stderr.decode("utf-8", "replace")
     cp_data = json.loads(cp.stdout.decode("utf-8"))
     assert cp_data["ok"] is True and cp_data["message"] == "chore: cli baseline"
     (project / "README.md").write_text("# Changed\n", encoding="utf-8")
-    cp2 = json.loads(run_cli(["git", "checkpoint", "--project", str(project), "--message", "docs: change readme", "--json"]).stdout.decode("utf-8"))
+    cp2_request = json.loads(run_cli([
+        "git", "checkpoint", "--project", str(project), "--message", "docs: change readme", "--json",
+    ]).stdout.decode("utf-8"))
+    cp2_token = _approve_restore(monkeypatch, project, cp2_request["request_id"])
+    cp2 = json.loads(run_cli([
+        "git", "checkpoint", "--project", str(project), "--message", "docs: change readme",
+        "--approval-id", cp2_token, "--json",
+    ]).stdout.decode("utf-8"))
     refused = run_cli(["git", "restore", "--project", str(project), "--ref", cp_data["sha"], "--json"])
     assert refused.returncode == 1
     refused_data = json.loads(refused.stdout.decode("utf-8"))
