@@ -8,7 +8,7 @@ not promised for external/nondeterministic services.
 """
 from __future__ import annotations
 
-import hashlib
+import uuid
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -20,8 +20,9 @@ def _ledger(project: Path) -> Path:
     return project / ".neuroforge" / "obs" / "ledger.jsonl"
 
 
-def _event_id(kind: str, ts: str, count: int) -> str:
-    return "evt-" + hashlib.sha1(f"{kind}|{ts}|{count}".encode()).hexdigest()[:12]
+def _event_id() -> str:
+    # Full UUID entropy keeps event identifiers collision-resistant at ledger scale.
+    return "evt-" + uuid.uuid4().hex
 
 
 def _clean(value: Any) -> Any:
@@ -41,9 +42,8 @@ def load_events(project: str | Path) -> list[dict[str, Any]]:
 
 def record_event(project: str | Path, kind: str, **data: Any) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
-    events = load_events(project)
     ts = now()
-    event = {"id": _event_id(kind, ts, len(events) + 1), "ts": ts, "kind": str(kind), "data": _clean({k: v for k, v in data.items() if v is not None})}
+    event = {"id": _event_id(), "ts": ts, "kind": str(kind), "data": _clean({k: v for k, v in data.items() if v is not None})}
     append_jsonl(_ledger(project), event)
     return {"ok": True, "event": event, "ledger": str(_ledger(project))}
 
