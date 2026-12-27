@@ -978,6 +978,8 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         agent = str(o.get("agent") or "unknown")
         claimed = str(o.get("claimed_state") or "").upper()
         reasons: list[str] = []
+        if execution is None:
+            reasons.append("no_active_execution")
         if not tid:
             reasons.append("missing_task_id")
         elif execution is not None and tid not in execution["tasks"]:
