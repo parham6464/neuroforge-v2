@@ -413,9 +413,9 @@ def run_verify(
         except Exception:
             pass
     try:
-        from .observability import record_verify
+        from .observability import _record_trusted_verify
 
-        record_verify(project, payload)
+        _record_trusted_verify(project, payload)
     except Exception:
         pass
     return payload
