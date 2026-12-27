@@ -139,3 +139,25 @@ def test_dsi_remote_url_policy_rejects_non_github_and_ambiguous_urls(tmp_path: P
         else:
             raise AssertionError(f"unsafe source should be rejected before clone: {value}")
     assert not (tmp_path / "clones").exists()
+
+
+def test_trust_shell_allowlist_fails_closed_for_arbitrary_and_compound_commands(tmp_path: Path) -> None:
+    safe = trust.evaluate(
+        tmp_path, actor="ai_agent", tool="shell.run",
+        action="run tests", command="pytest -q",
+    )
+    assert safe["allowed"] is True and safe["risk"] == "MEDIUM"
+
+    arbitrary = trust.evaluate(
+        tmp_path, actor="ai_agent", tool="shell.run",
+        action="run command", command="python -c \"print('not allowlisted')\"",
+    )
+    assert arbitrary["decision"] == "require_approval"
+    assert any("outside the autonomous allowlist" in reason for reason in arbitrary["risk_reasons"])
+
+    chained = trust.evaluate(
+        tmp_path, actor="ai_agent", tool="shell.run",
+        action="run tests", command="pytest -q && python -c \"print('chained')\"",
+    )
+    assert chained["decision"] == "require_approval"
+    assert chained["risk"] == "CRITICAL"
