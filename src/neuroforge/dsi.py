@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+from urllib.parse import urlsplit
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -120,6 +121,39 @@ def _iter_files(root: Path, max_files: int | None = None) -> tuple[list[Path], d
     return sorted(found), {"skipped_directories": sorted(set(skipped_dirs)), "skipped_large_files": sorted(skipped_large), "truncated": False, "limit": limit}
 
 
+def _validate_remote_git_url(raw: str) -> str:
+    """Accept only canonical public GitHub HTTPS repository URLs.
+
+    Arbitrary Git transports/hosts are rejected because git clone is a network
+    client and cannot safely inherit a caller-controlled destination.
+    """
+    value = str(raw or "").strip()
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("Remote Git URL contains control characters.")
+    try:
+        parsed = urlsplit(value)
+    except ValueError as exc:
+        raise ValueError("Invalid remote Git URL.") from exc
+    if (
+        parsed.scheme.lower() != "https"
+        or parsed.hostname is None
+        or parsed.hostname.lower() != "github.com"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port is not None
+        or parsed.query
+        or parsed.fragment
+        or "%" in parsed.path
+    ):
+        raise ValueError("Only canonical https://github.com/OWNER/REPOSITORY[.git] URLs are allowed; custom hosts, credentials, ports, query strings, fragments and alternate transports are blocked.")
+    if not re.fullmatch(r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?/?", parsed.path):
+        raise ValueError("Remote URL must identify exactly one GitHub owner/repository path.")
+    parts = parsed.path.strip("/").removesuffix(".git").split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise ValueError("Remote URL contains an invalid repository path.")
+    return f"https://github.com/{parts[0]}/{parts[1]}" + (".git" if parsed.path.rstrip("/").endswith(".git") else "")
+
+
 def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, allow_clone: bool = False, approval_id: str = "", trust_project: str | Path | None = None) -> dict[str, Any]:
     raw = str(source or "").strip()
     if not raw:
@@ -134,8 +168,7 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
                 "reason": "Cloning a remote repository is a network/external action. Re-run with explicit allow_clone/--allow-clone after confirming the source URL.",
                 "security_note": "No network request was made and no source code was executed.",
             }
-        if not re.match(r"^(?:https://|git@github\.com:|ssh://)", raw, re.I):
-            raise ValueError("Only https://, ssh:// or git@github.com: repository URLs are allowed.")
+        normalized_source = _validate_remote_git_url(raw)
         from . import trust as trust_policy
 
         decision = trust_policy.evaluate(
@@ -155,10 +188,7 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
         base = Path(clone_dir).expanduser().resolve() if clone_dir else Path.cwd().resolve() / ".neuroforge" / "sources"
         # Include the normalized full URL in the cache identity: repositories with
         # the same basename must never share a clone directory.
-        normalized_source = raw.strip().rstrip("/")
-        if normalized_source.lower().endswith(".git"):
-            normalized_source = normalized_source[:-4]
-        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", normalized_source.split("/")[-1]) or "source"
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", normalized_source.split("/")[-1].removesuffix(".git")) or "source"
         identity = hashlib.sha256(normalized_source.lower().encode("utf-8")).hexdigest()[:12]
         target = base / f"{slug}-{identity}"
         if target.exists():
@@ -167,14 +197,30 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
             )
             actual = (remote.stdout or "").strip().rstrip("/")
-            expected = raw.rstrip("/")
+            expected = normalized_source.rstrip("/")
             if actual.lower().removesuffix(".git") != expected.lower().removesuffix(".git"):
                 return {"ok": False, "status": "source_identity_mismatch", "source": raw, "path": str(target), "error": "Cached clone origin does not match the requested source; refusing to reuse it."}
             return {"ok": True, "kind": "git", "source": raw, "path": str(target), "cloned": False, "reused": True}
         base.mkdir(parents=True, exist_ok=True)
+        # Do not inherit user/system Git URL rewrites, custom transports, proxies,
+        # terminal prompts, or ambient repository selectors into this network action.
+        git_env = os.environ.copy()
+        for key in list(git_env):
+            if key.startswith("GIT_CONFIG_KEY_") or key.startswith("GIT_CONFIG_VALUE_") or key in {
+                "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE",
+                "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            }:
+                git_env.pop(key, None)
+        git_env.update({
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_ALLOW_PROTOCOL": "https",
+        })
         completed = subprocess.run(
-            ["git", "clone", "--depth", "1", "--", raw, str(target)],
+            ["git", "-c", "http.followRedirects=false", "clone", "--depth", "1", "--", normalized_source, str(target)],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+            env=git_env,
         )
         if completed.returncode != 0:
             shutil.rmtree(target, ignore_errors=True)
