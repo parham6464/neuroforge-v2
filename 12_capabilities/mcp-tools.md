@@ -37,7 +37,7 @@ tags: [mcp, tools]
 | `gpci` | Game Product Completeness: discover, feature matrix, dependencies, assess, evidence-gated verify |
 | `qep` | Quality Equivalence Principle: workload-invariant contracts, plan/start/update/status, drift, handoff/resume, multi-agent review |
 | `graph` | Causal graph build/status/blast cone + standalone `index.html` (auto-updates stale graphs) |
-| `git` | Local-only status, identity (read-only), log, checkpoint (existing identity), restore with safety stash, explicit confirm and one-time Trust approval token |
+| `git` | Local-only status, identity (read-only), log, checkpoint (existing identity; one-time Trust approval token required), restore with safety stash, explicit confirm and one-time Trust approval token |
 | `observe` | Evidence ledger: evaluate/patterns/replay/report + decision/attempt/claim/record events |
 | `trust` | Risk classification, permission decisions with approvals, untrusted-content scan, manifest, posture and audit log |
 | `twin` | Project Digital Twin build/update/status/query/impact |
