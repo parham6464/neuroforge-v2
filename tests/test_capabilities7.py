@@ -122,7 +122,7 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
         def isatty(self) -> bool:
             return True
 
-    monkeypatch.setattr(trust.getpass, "getuser", lambda: "Project Owner")
+    monkeypatch.setattr(trust, "_local_owner_identity", lambda: "Project Owner")
     monkeypatch.setattr(trust, "sys", sys)
     monkeypatch.setattr(sys, "stdin", InteractiveStdin())
     monkeypatch.setattr("builtins.input", lambda prompt: f"APPROVE {decision_high['request_id']}")
