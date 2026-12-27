@@ -528,9 +528,23 @@ def _respond(message_id: Any, result: dict[str, Any] | None = None, error: dict[
 
 
 def handle_message(message: dict[str, Any], default_project: str) -> dict[str, Any] | None:
-    method = str(message.get("method") or "")
+    if not isinstance(message, dict):
+        return _respond(None, error={"code": -32600, "message": "Invalid Request: expected a JSON-RPC object"})
     msg_id = message.get("id")
-    params = message.get("params") or {}
+    if message.get("jsonrpc") != "2.0":
+        return _respond(msg_id, error={"code": -32600, "message": "Invalid Request: jsonrpc must be \"2.0\""})
+    if "id" in message and msg_id is not None and (isinstance(msg_id, bool) or not isinstance(msg_id, (str, int, float))):
+        return _respond(None, error={"code": -32600, "message": "Invalid Request: id must be a string, number, or null"})
+    method_value = message.get("method")
+    if not isinstance(method_value, str) or not method_value:
+        return _respond(msg_id, error={"code": -32600, "message": "Invalid Request: method must be a non-empty string"})
+    method = method_value
+    raw_params = message.get("params", {})
+    if raw_params is None:
+        raw_params = {}
+    if not isinstance(raw_params, dict):
+        return _respond(msg_id, error={"code": -32602, "message": "Invalid params: expected an object"})
+    params = raw_params
     if method == "notifications/initialized" or (method.startswith("notifications/") and msg_id is None):
         return None
     if method == "initialize":
@@ -552,8 +566,13 @@ def handle_message(message: dict[str, Any], default_project: str) -> dict[str, A
         name = str(params.get("name") or "")
         if name not in TOOL_SCHEMAS:
             return _respond(msg_id, error={"code": -32602, "message": f"Unknown tool: {name}"})
+        arguments = params.get("arguments", {})
+        if arguments is None:
+            arguments = {}
+        if not isinstance(arguments, dict):
+            return _respond(msg_id, error={"code": -32602, "message": "Invalid params: tool arguments must be an object"})
         try:
-            output = call_tool(name, params.get("arguments") or {}, default_project)
+            output = call_tool(name, arguments, default_project)
             text = json.dumps(output, ensure_ascii=False, indent=2)
             return _respond(msg_id, {"content": [{"type": "text", "text": text}], "isError": False})
         except Exception as exc:
