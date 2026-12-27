@@ -54,7 +54,7 @@ def record_event(project: str | Path, kind: str, **data: Any) -> dict[str, Any]:
     return _record_event(project, kind, data)
 
 
-def record_verify(project: str | Path, verify_payload: dict[str, Any], *, trusted_runner: bool = False) -> dict[str, Any]:
+def _record_verify(project: str | Path, verify_payload: dict[str, Any], *, source: str) -> dict[str, Any]:
     gate_payload = verify_payload.get("gate")
     gate = gate_payload if isinstance(gate_payload, dict) else {}
     checks_payload = verify_payload.get("checks")
@@ -70,8 +70,18 @@ def record_verify(project: str | Path, verify_payload: dict[str, Any], *, truste
         "findings_count": len(findings),
         "evidence_file": verify_payload.get("evidence_file", ""),
         "duration_ms": verify_payload.get("duration_ms"),
-        "source": "neuroforge.verify.run" if trusted_runner is True else "external_assertion",
+        "source": source,
     })
+
+
+def record_verify(project: str | Path, verify_payload: dict[str, Any]) -> dict[str, Any]:
+    """Record an externally supplied verification assertion; never mark it as runner-trusted."""
+    return _record_verify(project, verify_payload, source="external_assertion")
+
+
+def _record_trusted_verify(project: str | Path, verify_payload: dict[str, Any]) -> dict[str, Any]:
+    """Internal entry point used only by the NeuroForge verify runner."""
+    return _record_verify(project, verify_payload, source="neuroforge.verify.run")
 
 
 def record_decision(project: str | Path, decision: str, *, assumptions: list[str] | None = None, evidence: list[str] | None = None, task: str = "") -> dict[str, Any]:
