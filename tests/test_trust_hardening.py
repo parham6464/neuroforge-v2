@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -31,6 +32,9 @@ def _issue_approval(monkeypatch, project: Path, request_id: str) -> str:
     record = result["approval"]
     assert record["approval_id"] and record["approval_id"] != request_id
     assert record["expires_at"]
+    ledger = (project / ".neuroforge" / "trust" / "approvals.jsonl").read_text(encoding="utf-8")
+    assert record["approval_id"] not in ledger
+    assert hashlib.sha256(record["approval_id"].encode("utf-8")).hexdigest() in ledger
     return record["approval_id"]
 
 
@@ -88,7 +92,7 @@ def test_trust_approval_is_bound_to_exact_operation_and_expiry(tmp_path: Path, m
     second = _high_risk_decision(tmp_path)
     approvals = tmp_path / ".neuroforge" / "trust" / "approvals.jsonl"
     expired = {
-        "approval_id": "expired-token",
+        "approval_id_hash": hashlib.sha256(b"expired-token").hexdigest(),
         "request_id": second["request_id"],
         "approved_by": "test-owner",
         "approved_at": "2000-01-01T00:00:00Z",
