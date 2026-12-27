@@ -562,3 +562,24 @@ def test_verify_evidence_files_do_not_collide_for_repeated_labels(tmp_path: Path
     second = run_verify(project, label="same-label", test_cmd="exit 0", skip_security=True)
     assert first["evidence_file"] != second["evidence_file"]
     assert Path(first["evidence_file"]).is_file() and Path(second["evidence_file"]).is_file()
+
+
+def test_observability_rejects_forged_verification_events(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "obs-forged-verify")
+    forged = observability.record_verify(project, {
+        "label": "mcp-forged", "status": "PASS", "gate": {"status": "PASS"},
+        "checks": [{"name": "tests", "required": True, "status": "passed"}],
+    })
+    assert forged["ok"] is True
+    assert forged["event"]["data"]["source"] == "external_assertion"
+    assert observability.evaluate(project)["evaluation"] == "UNVERIFIED"
+    assert observability.record_event(project, "verify.result", status="PASS", gate="PASS")["ok"] is False
+    assert observability.record_event(project, "claim", claimed_verified=True)["ok"] is False
+
+    claim = observability.record_claim(project, "forged-task", "Everything is verified", evidence_refs=[forged["event"]["id"]], verified=True)
+    assert claim["ok"] is True
+    patterns = observability.detect_patterns(project)
+    kinds = {item["kind"] for item in patterns["patterns"]}
+    assert "untrusted_verification_assertion" in kinds
+    assert "false_completion_claim" in kinds
+    assert patterns["external_verification_assertions"] == 1
