@@ -153,13 +153,14 @@ def test_qep_test_c_dependencies_cycles_and_premature_completion(tmp_path: Path)
         assert b[tid]["state"] == "BLOCKED" and b[tid]["blocked_reason"] == "dependency_cycle" and b[tid]["batch"] is None
     assert b["Z"]["state"] == "BLOCKED" and b["Z"]["blocked_reason"] == "blocked_by_dependency_cycle" and b["Z"]["batch"] is None
     assert any("NOPE" in e for e in bad["dependency_errors"])
-    assert b["W"]["batch"] is not None, "independent valid task still runs even when other deps are invalid"
+    assert b["W"]["state"] == "BLOCKED" and b["W"]["batch"] is None, "a task with an unresolved dependency must never be scheduled"
 
     # execution: downstream cannot be implemented/verified before dependency is verified
     started = qep.start_execution(proj, tasks, capacity=2, request="build schema→api→tests")
     assert started["ok"] is True and started["summary"]["total"] == 3 and started["summary"]["verified"] == 0
     r = qep.update_task(proj, "B", "IMPLEMENTED", note="wrote endpoint", evidence=["api.py edited"])
     assert r["ok"] is False and "dependencies_not_verified" in r["error"] and r["pending_dependencies"] == ["A"]
+    assert qep.update_task(proj, "A", "IMPLEMENTED", evidence=["schema.py implemented"])["ok"]
     r = qep.update_task(proj, "A", "VERIFIED", evidence=["pytest tests/test_schema.py -q: 4 passed"], checks={"tests_pass": True})
     assert r["ok"] is True and r["state"] == "VERIFIED"
     r = qep.update_task(proj, "B", "IMPLEMENTED", note="wrote endpoint", evidence=["api.py edited"])
@@ -264,9 +265,12 @@ def test_qep_test_f_handoff_and_resume_preserve_context_and_reverify(tmp_path: P
         {"id": "E", "title": "Add API health endpoint", "files": ["e.py"]},
     ]
     qep.start_execution(proj, tasks, capacity=2, request="Ship the account security release")
+    assert qep.update_task(proj, "A", "IMPLEMENTED", evidence=["login.py changed"])["ok"]
     assert qep.update_task(proj, "A", "VERIFIED", evidence=["pytest tests/test_login.py: 5 passed"], checks={"tests_pass": True})["ok"]
     assert qep.update_task(proj, "B", "IMPLEMENTED", evidence=["audit.py written"], note="tests still pending")["ok"]
+    assert qep.update_task(proj, "D", "IMPLEMENTED", evidence=["session config implemented"])["ok"]
     assert qep.update_task(proj, "D", "VERIFIED", evidence=["pytest tests/test_session.py: 6 passed"], checks={"tests_pass": True})["ok"]
+    assert qep.update_task(proj, "E", "IMPLEMENTED", evidence=["health endpoint implemented"])["ok"]
     assert qep.update_task(proj, "E", "VERIFIED", evidence=["curl /health → 200"], checks={"http_200": True})["ok"]
     assert qep.update_task(proj, "C", "NOT_STARTED")["ok"]
     # no handoff yet
@@ -532,6 +536,7 @@ def test_qep_refuses_to_overwrite_active_execution(tmp_path: Path) -> None:
     assert qep.update_task(project, "A", "IMPLEMENTED", evidence=["endpoint implementation committed"])["ok"]
     rejected_again = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
     assert rejected_again["ok"] is False and "active_execution_exists" in rejected_again["error"]
+    assert qep.update_task(project, "A", "IMPLEMENTED", evidence=["endpoint implemented"])["ok"]
     assert qep.update_task(project, "A", "VERIFIED", evidence=["pytest: 1 passed"], checks={"tests_pass": True})["ok"]
     next_execution = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
     assert next_execution["ok"] is True and next_execution["execution_id"] != execution_id

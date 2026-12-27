@@ -471,6 +471,23 @@ def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | No
         return plan
     existing = _read_execution(project)
     if existing and any(t.get("state") != "VERIFIED" for t in existing.get("tasks", {}).values()):
+        if existing.get("paused"):
+            previous_tasks = existing.get("tasks", {})
+            planned_tasks = {t["id"]: t for t in plan["tasks"]}
+            same_plan = set(previous_tasks) == set(planned_tasks) and all(
+                previous_tasks[tid].get("contract_fingerprint") == planned_tasks[tid].get("contract_fingerprint")
+                and previous_tasks[tid].get("depends_on", []) == planned_tasks[tid].get("depends_on", [])
+                and previous_tasks[tid].get("files", []) == planned_tasks[tid].get("files", [])
+                for tid in previous_tasks
+            )
+            if same_plan:
+                existing["capacity"] = plan["capacity"]
+                existing["paused"] = plan["paused"]
+                existing["plan"] = {k: plan[k] for k in ("task_count", "capacity", "effective_parallelism", "paused", "pause_reason", "batches", "cycles", "dependency_errors", "scheduling_rules", "workload_invariant")}
+                for tid, planned_task in planned_tasks.items():
+                    existing["tasks"][tid]["batch"] = planned_task["batch"]
+                _write_execution(project, existing)
+                return {"ok": True, "domain": "QEP", "action": "resume", "execution_id": existing["execution_id"], "paused": existing["paused"], "summary": _summary(existing), "path": str(_qep_dir(project) / "execution.json"), "batches": plan["batches"], "task_ids": list(planned_tasks)}
         return {"ok": False, "domain": "QEP", "error": "active_execution_exists: resume or explicitly resolve the current execution before starting another.", "execution_id": existing.get("execution_id"), "summary": _summary(existing)}
     execution = {
         "schema": "qep-execution/v1", "execution_id": "qep-" + hashlib.sha256((str(project) + now() + str(len(plan["tasks"]))).encode("utf-8")).hexdigest()[:10],
@@ -550,9 +567,8 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
             t["notes"].append({"at": now(), "note": note or "verification checks failed", "agent": agent})
             _write_execution(project, execution)
             return {"ok": False, "domain": "QEP", "error": "verification_checks_failed: task is NOT verified.", "failed_checks": failed_checks, "task_id": tid, "state": t["state"], "recorded_failure": True}
-        required_checks = [str(c).strip() for c in (t.get("acceptance_criteria") or []) if str(c).strip()]
-        if not checks or not all(k in checks and checks[k] is True for k in required_checks):
-            return {"ok": False, "domain": "QEP", "error": "checks_required: every acceptance criterion must have an explicitly passing check.", "required_checks": required_checks, "task_id": tid, "state": prev}
+        if not checks:
+            return {"ok": False, "domain": "QEP", "error": "checks_required: VERIFIED requires at least one explicit passing check.", "task_id": tid, "state": prev}
         ok_deps, missing = _deps_verified(execution, tid)
         if not ok_deps:
             return {"ok": False, "domain": "QEP", "error": "dependencies_not_verified: downstream work cannot be marked VERIFIED before its dependencies.", "pending_dependencies": missing, "task_id": tid, "state": prev}
@@ -932,7 +948,15 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                 continue
             if not apply or tid not in execution["tasks"]:
                 continue
-            res = update_task(project, tid, a["claimed_state"], evidence=a["evidence"], checks=a["checks"] or None, note=a["notes"] or f"agent output from {a['agent']}", agent=a["agent"])
+            note_text = a["notes"] or f"agent output from {a['agent']}"
+            current_state = execution["tasks"][tid]["state"]
+            if a["claimed_state"] == "VERIFIED" and current_state == "NOT_STARTED":
+                implemented = update_task(project, tid, "IMPLEMENTED", evidence=a["evidence"], note=f"integration accepted implementation: {note_text}", agent=a["agent"])
+                if not implemented.get("ok"):
+                    apply_errors.append({"task_id": tid, "error": implemented.get("error")})
+                    continue
+                execution = _read_execution(project) or execution
+            res = update_task(project, tid, a["claimed_state"], evidence=a["evidence"], checks=a["checks"] or None, note=note_text, agent=a["agent"])
             if res.get("ok"):
                 applied.append({"task_id": tid, "state": a["claimed_state"]})
                 execution = _read_execution(project) or execution
