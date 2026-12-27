@@ -422,9 +422,9 @@ def test_analyzer_and_security_include_ci_workflows_and_env_variants(tmp_path: P
     project = tmp_path / "hidden-config"
     workflow = project / ".github" / "workflows" / "ci.yml"
     workflow.parent.mkdir(parents=True)
-    workflow.write_text("name: CI", encoding="utf-8")
+    workflow.write_text("name: CI\\n", encoding="utf-8")
     env_file = project / ".env.production"
-    env_file.write_text('API_KEY="ghp_abcdefghijklmnopqrstuvwxyz1234567890"', encoding="utf-8")
+    env_file.write_text("API_KEY=\\\"ghp_abcdefghijklmnopqrstuvwxyz1234567890\\\"\\n", encoding="utf-8")
     analyzed = {p.relative_to(project).as_posix() for p in iter_project_files(project)}
     secured = {p.relative_to(project).as_posix() for p in _iter_files(project)}
     assert ".github/workflows/ci.yml" in analyzed

@@ -518,3 +518,20 @@ def test_qep_cli_mcp_planner_integration(tmp_path: Path) -> None:
     # different project task text gets its own contract (no cross-task leakage)
     plan2 = build_plan(proj, "Fix typo in README documentation", mode="task")
     assert plan2["blueprint"]["quality_contract"]["task_type"] == "docs" and plan2["blueprint"]["quality_contract"]["contract_fingerprint"] != plan["blueprint"]["quality_contract"]["contract_fingerprint"]
+
+
+def test_qep_refuses_to_overwrite_active_execution(tmp_path: Path) -> None:
+    project = tmp_path / "active-ledger"
+    project.mkdir()
+    first = qep.start_execution(project, [{"id": "A", "title": "Implement account endpoint"}], request="first")
+    assert first["ok"] is True
+    execution_id = first["execution_id"]
+    rejected = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
+    assert rejected["ok"] is False and "active_execution_exists" in rejected["error"]
+    assert qep.execution_status(project)["execution_id"] == execution_id
+    assert qep.update_task(project, "A", "IMPLEMENTED", evidence=["endpoint implementation committed"])["ok"]
+    rejected_again = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
+    assert rejected_again["ok"] is False and "active_execution_exists" in rejected_again["error"]
+    assert qep.update_task(project, "A", "VERIFIED", evidence=["pytest: 1 passed"], checks={"tests_pass": True})["ok"]
+    next_execution = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
+    assert next_execution["ok"] is True and next_execution["execution_id"] != execution_id
