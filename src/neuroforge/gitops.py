@@ -7,7 +7,11 @@ a safety stash of uncommitted work by default.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -188,7 +192,63 @@ def log(project: str | Path, limit: int = 15) -> dict[str, Any]:
     return {"ok": True, "is_repo": True, "count": len(commits), "commits": commits}
 
 
-def create_checkpoint(project: str | Path, message: str = "", *, allow_empty: bool = False) -> dict[str, Any]:
+def _checkpoint_state_fingerprint(project: Path) -> tuple[str | None, str]:
+    """Hash HEAD plus changed-path working-tree bytes, including untracked files."""
+    root = project.resolve()
+    head = _git(project, ["rev-parse", "HEAD"])
+    if not head["ok"]:
+        return None, "Could not read the current Git HEAD."
+    rows = _porcelain(project)
+    paths: set[str] = set()
+    for row in rows:
+        if row.get("path"):
+            paths.add(row["path"])
+        if row.get("original"):
+            paths.add(row["original"])
+    state: list[dict[str, str]] = []
+    try:
+        for relative in sorted(paths):
+            candidate = root / relative
+            if candidate.is_symlink():
+                parent = candidate.parent.resolve()
+                if root not in parent.parents and parent != root:
+                    return None, f"Changed path escapes the project: {relative}"
+                payload = ("symlink:" + os.readlink(candidate)).encode("utf-8", errors="surrogateescape")
+                mode = "symlink"
+            elif candidate.exists():
+                resolved = candidate.resolve()
+                if root not in resolved.parents:
+                    return None, f"Changed path escapes the project: {relative}"
+                if candidate.is_file():
+                    digest = hashlib.sha256()
+                    with candidate.open("rb") as handle:
+                        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    payload = digest.digest()
+                    mode = str(stat.S_IMODE(candidate.stat().st_mode))
+                else:
+                    payload = b"directory"
+                    mode = "directory"
+            else:
+                payload = b"deleted"
+                mode = "deleted"
+            state.append({"path": relative, "mode": mode, "sha256": hashlib.sha256(payload).hexdigest()})
+    except OSError as exc:
+        return None, f"Could not fingerprint changed files: {type(exc).__name__}"
+    material = json.dumps(
+        {"head": head["stdout"].strip(), "files": state},
+        sort_keys=True, ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(material).hexdigest(), ""
+
+
+def create_checkpoint(
+    project: str | Path,
+    message: str = "",
+    *,
+    allow_empty: bool = False,
+    approval_id: str = "",
+) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     st = status(project)
     if not st.get("is_repo"):
@@ -200,10 +260,50 @@ def create_checkpoint(project: str | Path, message: str = "", *, allow_empty: bo
         return {"ok": False, "error": "Git identity is not configured (user.name/user.email). NeuroForge will not invent an identity; configure it for this repository first.", "identity": ident}
     if not st.get("dirty") and not allow_empty:
         return {"ok": False, "error": "Nothing to checkpoint; the working tree is clean.", "status": st}
+
+    final_message = (message or "").strip() or "chore: checkpoint before NeuroForge changes"
+    state_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if not state_fingerprint:
+        return {"ok": False, "error": fingerprint_error or "Could not fingerprint the checkpoint state."}
+    decision = trust.evaluate(
+        project,
+        actor="ai_agent",
+        tool="git.local",
+        action=f"create local checkpoint: {final_message}; state={state_fingerprint}; allow_empty={bool(allow_empty)}",
+        path=".git/index",
+        approval_id=approval_id,
+    )
+    if not decision.get("allowed"):
+        return {
+            "ok": False,
+            "requires_approval": decision.get("decision") == "require_approval",
+            "error": "Checkpoint was blocked by NeuroForge Trust; an exact, unexpired, single-use approval token is required.",
+            "request_id": decision.get("request_id"),
+            "message": final_message,
+            "state_fingerprint": state_fingerprint,
+            "trust_decision": decision,
+        }
+
+    # Re-check after consuming approval and before staging to narrow the race window.
+    current_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if current_fingerprint != state_fingerprint:
+        return {
+            "ok": False,
+            "error": fingerprint_error or "Working-tree state changed after approval; no commit was created. Request a fresh approval.",
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+        }
     add = _git(project, ["add", "-A"])
     if not add["ok"]:
         return {"ok": False, "error": "git add failed: " + add["stderr"].strip()[:300]}
-    final_message = (message or "").strip() or f"chore: checkpoint before NeuroForge changes ({now()})"
+    staged_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if staged_fingerprint != state_fingerprint:
+        return {
+            "ok": False,
+            "error": fingerprint_error or "Working-tree state changed while staging; no commit was created. Review the index and request a fresh approval.",
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+        }
     commit = _git(project, ["commit", "-m", final_message], timeout=60)
     if not commit["ok"] and not allow_empty:
         return {"ok": False, "error": "git commit failed: " + (commit["stderr"] or commit["stdout"]).strip()[:400]}
@@ -221,7 +321,8 @@ def create_checkpoint(project: str | Path, message: str = "", *, allow_empty: bo
         "files_checkpointed": len(st.get("changes") or []),
         "author": ident.get("effective"),
         "pushed": False,
-        "note": "Checkpoint is a local commit using the repository's existing identity; nothing was pushed.",
+        "trust_decision": decision,
+        "note": "Checkpoint is a local commit using the repository's existing identity and an exact single-use Trust approval; nothing was pushed.",
     }
 
 
