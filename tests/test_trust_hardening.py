@@ -241,3 +241,24 @@ def test_dsi_clone_uses_sanitized_https_only_git_environment(tmp_path: Path, mon
     assert not any(key.startswith("GIT_CONFIG_KEY_") for key in env)
     assert "GIT_CONFIG_COUNT" not in env
     assert "HTTPS_PROXY" not in env
+
+
+def test_trust_approval_is_bound_to_its_project(tmp_path: Path, monkeypatch) -> None:
+    project_a = tmp_path / "project-a"
+    project_b = tmp_path / "project-b"
+    project_a.mkdir()
+    project_b.mkdir()
+    pending = _high_risk_decision(project_a)
+    approval_id = _issue_approval(monkeypatch, project_a, pending["request_id"])
+
+    source_ledger = project_a / ".neuroforge" / "trust" / "approvals.jsonl"
+    target_ledger = project_b / ".neuroforge" / "trust" / "approvals.jsonl"
+    target_ledger.parent.mkdir(parents=True, exist_ok=True)
+    target_ledger.write_text(source_ledger.read_text(encoding="utf-8"), encoding="utf-8")
+
+    replay = trust.evaluate(
+        project_b, actor="ai_agent", tool="external.api",
+        action="create external resource", external=True, approval_id=approval_id,
+    )
+    assert replay["decision"] == "require_approval"
+    assert replay["request_id"] != pending["request_id"]
