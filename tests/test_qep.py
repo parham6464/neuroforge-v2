@@ -727,6 +727,66 @@ def test_qep_refuses_to_overwrite_active_execution(tmp_path: Path) -> None:
     next_execution = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
     assert next_execution["ok"] is True and next_execution["execution_id"] != execution_id
 
+def test_qep_review_refuses_to_apply_agent_output_to_replaced_execution(tmp_path: Path, monkeypatch) -> None:
+    project = tmp_path / "stale-review"
+    project.mkdir()
+    assert qep.start_execution(project, [{"id": "A", "title": "Original task", "files": ["src/original.py"]}])["ok"] is True
+    assert qep.update_task(project, "A", "IMPLEMENTED", evidence=["original implementation"])["ok"] is True
+    assert qep.update_task(project, "A", "VERIFIED", evidence=["original tests passed"], checks={"tests": True})["ok"] is True
+    original_execution_id = qep.execution_status(project)["execution_id"]
+
+    original_update_task = qep.update_task
+
+    def replace_execution_before_apply(*args, **kwargs):
+        replacement = qep.start_execution(
+            project,
+            [{"id": "A", "title": "Different replacement task", "files": ["src/replacement.py"]}],
+        )
+        assert replacement["ok"] is True
+        return original_update_task(*args, **kwargs)
+
+    monkeypatch.setattr(qep, "update_task", replace_execution_before_apply)
+    reviewed = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "A",
+            "agent": "stale-agent",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["src/original.py"],
+            "evidence": ["stale implementation report"],
+        }],
+        apply=True,
+    )
+
+    assert reviewed["applied"] == []
+    assert "execution_changed_since_review" in reviewed["apply_errors"][0]["error"]
+    status = qep.execution_status(project)
+    assert status["execution_id"] != original_execution_id
+    assert status["tasks"]["A"]["state"] == "NOT_STARTED"
+
+
+def test_qep_update_task_uses_process_local_thread_guard(tmp_path: Path, monkeypatch) -> None:
+    project = tmp_path / "thread-guard"
+    project.mkdir()
+    assert qep.start_execution(project, [{"id": "A", "title": "Implement module A"}])["ok"] is True
+
+    class TrackingGuard:
+        entered = 0
+
+        def __enter__(self):
+            self.entered += 1
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+    guard = TrackingGuard()
+    monkeypatch.setattr(qep, "_EXECUTION_THREAD_LOCK", guard)
+    result = qep.update_task(project, "A", "IMPLEMENTED", evidence=["module A written"])
+    assert result["ok"] is True
+    assert guard.entered == 1
+
+
 def test_qep_concurrent_task_updates_preserve_both_ledger_changes(tmp_path: Path) -> None:
     project = tmp_path / "concurrent"
     project.mkdir()

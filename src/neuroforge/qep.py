@@ -664,11 +664,13 @@ def _deps_verified(execution: dict[str, Any], tid: str) -> tuple[bool, list[str]
     return (not missing), missing
 
 
-def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
+def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None, expected_execution_id: str | None = None) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
     if execution is None:
         return {"ok": False, "domain": "QEP", "error": "no_execution: run `qep start` first."}
+    if expected_execution_id and execution.get("execution_id") != expected_execution_id:
+        return {"ok": False, "domain": "QEP", "error": "execution_changed_since_review: refusing to apply a stale agent report to a different execution."}
     tid = str(task_id)
     if tid not in execution["tasks"]:
         return {"ok": False, "domain": "QEP", "error": f"unknown_task: {tid}"}
@@ -741,12 +743,13 @@ def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evid
     return {"ok": True, "domain": "QEP", "task_id": tid, "from": prev, "state": state, "summary": _summary(execution)}
 
 
-def update_task(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
+def update_task(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None, expected_execution_id: str | None = None) -> dict[str, Any]:
     project_path = Path(project).expanduser().resolve()
-    with _execution_lock(project_path):
+    with _EXECUTION_THREAD_LOCK, _execution_lock(project_path):
         return _update_task_unlocked(
             project_path, task_id, state, evidence=evidence, checks=checks,
             note=note, agent=agent, blockers=blockers,
+            expected_execution_id=expected_execution_id,
         )
 
 
@@ -1081,6 +1084,7 @@ def delegation_contract(task: str, *, agent: str = "", role: str = "", scope_fil
 def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, apply: bool = True) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
+    reviewed_execution_id = execution.get("execution_id") if execution else None
     outputs = [dict(o) for o in (outputs or []) if isinstance(o, dict)]
     for output in outputs:
         raw_files = output.get("changed_files")
@@ -1228,7 +1232,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
             # Agent-supplied check booleans are assertions, not executed results.
             # Preserve the evidence as implementation context, but never persist
             # those booleans as passing verification checks.
-            res = update_task(project, tid, target_state, evidence=a["evidence"], checks=None, note=note_text, agent=a["agent"])
+            res = update_task(project, tid, target_state, evidence=a["evidence"], checks=None, note=note_text, agent=a["agent"], expected_execution_id=reviewed_execution_id)
             if res.get("ok"):
                 applied.append({
                     "task_id": tid,
