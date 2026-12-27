@@ -249,3 +249,19 @@ def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path, mo
     ident = json.loads(run_cli(["git", "identity", "--project", str(project), "--json"]).stdout.decode("utf-8"))
     assert ident["identity_changed"] is False and ident["effective"]["name"] == "Project Owner"
     assert cp2["ok"] is True
+
+
+def test_git_checkpoint_approval_is_bound_to_worktree_content(tmp_path: Path, monkeypatch) -> None:
+    project = make_repo_project(tmp_path / "checkpoint-binding", git_repo=True)
+    request = gitops.create_checkpoint(project, "chore: approved snapshot")
+    assert request["requires_approval"] is True
+    token = _approve_restore(monkeypatch, project, request["request_id"])
+
+    (project / "app" / "core.py").write_text("VALUE = 99\n", encoding="utf-8")
+    replay = gitops.create_checkpoint(
+        project, "chore: approved snapshot", approval_id=token,
+    )
+    assert replay["ok"] is False and replay["requires_approval"] is True
+    assert replay["request_id"] != request["request_id"]
+    assert gitops.status(project)["head"] in {"", None}
+    assert gitops.status(project)["dirty"] is True
