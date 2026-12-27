@@ -196,8 +196,13 @@ def _checkpoint_state_fingerprint(project: Path) -> tuple[str | None, str]:
     """Hash HEAD plus changed-path working-tree bytes, including untracked files."""
     root = project.resolve()
     head = _git(project, ["rev-parse", "HEAD"])
-    if not head["ok"]:
-        return None, "Could not read the current Git HEAD."
+    if head["ok"]:
+        head_value = head["stdout"].strip()
+    elif _git(project, ["symbolic-ref", "--short", "HEAD"])["ok"]:
+        # A freshly initialized repository has a valid branch but no first commit.
+        head_value = "UNBORN"
+    else:
+        return None, "Could not read the current Git HEAD or unborn branch."
     rows = _porcelain(project)
     paths: set[str] = set()
     for row in rows:
@@ -236,7 +241,7 @@ def _checkpoint_state_fingerprint(project: Path) -> tuple[str | None, str]:
     except OSError as exc:
         return None, f"Could not fingerprint changed files: {type(exc).__name__}"
     material = json.dumps(
-        {"head": head["stdout"].strip(), "files": state},
+        {"head": head_value, "files": state},
         sort_keys=True, ensure_ascii=False,
     ).encode("utf-8")
     return hashlib.sha256(material).hexdigest(), ""
