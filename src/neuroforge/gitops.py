@@ -231,6 +231,12 @@ def _checkpoint_state_fingerprint(project: Path) -> tuple[str | None, str]:
                             digest.update(chunk)
                     payload = digest.digest()
                     mode = str(stat.S_IMODE(candidate.stat().st_mode))
+                elif (candidate / ".git").exists():
+                    sub_head = _git(candidate, ["rev-parse", "HEAD"])
+                    if not sub_head["ok"]:
+                        return None, f"Could not fingerprint nested repository: {relative}"
+                    payload = sub_head["stdout"].strip().encode("ascii", errors="replace")
+                    mode = "submodule"
                 else:
                     payload = b"directory"
                     mode = "directory"
