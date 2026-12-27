@@ -568,6 +568,13 @@ def test_verify_evidence_files_do_not_collide_for_repeated_labels(tmp_path: Path
 
 def test_observability_rejects_forged_verification_events(tmp_path: Path) -> None:
     project = make_project(tmp_path / "obs-forged-verify")
+    try:
+        observability.record_verify(project, {"status": "PASS"}, trusted_runner=True)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("external callers must not be able to set trusted runner provenance")
+
     forged = observability.record_verify(project, {
         "label": "mcp-forged", "status": "PASS", "gate": {"status": "PASS"},
         "checks": [{"name": "tests", "required": True, "status": "passed"}],
