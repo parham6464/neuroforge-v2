@@ -75,3 +75,38 @@ def test_contract_cards_are_small_and_complete() -> None:
         assert "One job:" in text
         for heading in ("## Inputs", "## Process", "## Outputs", "## Check"):
             assert heading in text, (folder.name, heading)
+
+
+
+def test_map_links_cannot_escape_workspace_root(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    outside = tmp_path / "outside-secret.md"
+    outside.write_text("DO NOT LOAD OUTSIDE WORKSPACE", encoding="utf-8")
+    safe = root / "safe.md"
+    safe.write_text("Safe route card", encoding="utf-8")
+
+    rows = [
+        ("NF-00", "../../outside-secret.md"),
+        ("NF-01", str(outside)),
+        ("NF-02", "/etc/passwd"),
+        ("NF-03", r"C:\\Users\\Public\\secret.md"),
+        ("NF-04", "./safe.md"),
+    ]
+    try:
+        (root / "linked.md").symlink_to(outside)
+        rows.append(("NF-05", "linked.md"))
+    except (OSError, NotImplementedError):
+        pass
+
+    table = [
+        "| ID | Area | Context | Read when | Check |",
+        "|---|---|---|---|---|",
+        *[f"| `{map_id}` | Test | [Open]({path}) | Needed | Verify |" for map_id, path in rows],
+    ]
+    (root / "MAP.md").write_text("\n".join(table), encoding="utf-8")
+
+    maps = load_maps(root)
+    assert [item["id"] for item in maps] == ["NF-04"]
+    assert Path(maps[0]["path"]).resolve() == safe.resolve()
+    assert all(Path(item["path"]).resolve().is_relative_to(root.resolve()) for item in maps)
