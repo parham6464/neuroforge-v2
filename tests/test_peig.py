@@ -174,7 +174,7 @@ def test_peig_policy_planner_remediation_and_verify_gate(tmp_path: Path) -> None
     assert advice_ui["apply"] is True and "user_facing_surface" in advice_ui["triggers"]
     assert peig.planner_advice(project, "refactor internal algorithm for cache eviction")["apply"] is False
 
-    failed = run_verify(project, label="peig-gate", test_cmd="python -c \"import sys; sys.exit(0)\"", peig=True)
+    failed = run_verify(project, label="peig-gate", test_cmd="exit 0")
     assert failed["status"] == "FAIL"
     peig_check = next(c for c in failed["checks"] if c["name"] == "product_readiness_audit")
     assert peig_check["required"] is True and peig_check["status"] == "failed" and peig_check["blocking_git_commit"] is False
@@ -182,7 +182,7 @@ def test_peig_policy_planner_remediation_and_verify_gate(tmp_path: Path) -> None
     assert Path(peig_check["artifact"]).is_file()
 
     clean = make_professional_site(tmp_path / "verify-clean")
-    ok = run_verify(clean, label="peig-clean", test_cmd="python -c \"import sys; sys.exit(0)\"", peig=True)
+    ok = run_verify(clean, label="peig-clean", test_cmd="exit 0")
     assert ok["status"] == "PASS", ok["checks"]
     assert next(c for c in ok["checks"] if c["name"] == "product_readiness_audit")["status"] == "passed"
 
