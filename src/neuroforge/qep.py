@@ -620,11 +620,13 @@ def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evid
             return {"ok": False, "domain": "QEP", "error": "invalid_transition: VERIFIED requires an implemented or verifying task.", "task_id": tid, "state": prev}
         if not evidence_list:
             return {"ok": False, "domain": "QEP", "error": "evidence_required: VERIFIED requires recorded evidence (actual test/check/runtime observation).", "task_id": tid, "state": prev, "rule": "implemented_is_not_verified"}
-        failed_checks = [k for k, v in checks.items() if v is not True]
+        effective_checks = {**t.get("checks", {}), **checks}
+        failed_checks = [k for k, v in effective_checks.items() if v is not True]
         if failed_checks:
-            # verification was attempted and failed → keep the task not verified, record failure evidence
+            # A fresh verification must resolve every previously failed check,
+            # not merely submit a different passing check.
             t["evidence"] = t.get("evidence", []) + [{"type": "verification_failure", "detail": e if isinstance(e, str) else json.dumps(e, ensure_ascii=False), "at": now()} for e in evidence_list]
-            t["checks"] = {**t.get("checks", {}), **checks}
+            t["checks"] = effective_checks
             t["state"] = "PARTIALLY_COMPLETED" if prev in {"IMPLEMENTED", "VERIFYING", "PARTIALLY_COMPLETED"} else prev
             if t["state"] != prev:
                 t["history"].append({"at": now(), "from": prev, "to": t["state"], "note": "verification checks failed: " + ", ".join(failed_checks), "agent": agent})
@@ -647,7 +649,7 @@ def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evid
     if evidence_list:
         t["evidence"] = t.get("evidence", []) + [{"type": ("evidence" if state != "VERIFIED" else "verification_evidence"), "detail": e if isinstance(e, str) else json.dumps(e, ensure_ascii=False), "at": now(), "agent": agent or None} for e in evidence_list]
     if checks:
-        t["checks"] = {**t.get("checks", {}), **checks}
+        t["checks"] = effective_checks if state == "VERIFIED" else {**t.get("checks", {}), **checks}
     if blockers:
         t["blockers"] = blockers
     if state == "BLOCKED":
