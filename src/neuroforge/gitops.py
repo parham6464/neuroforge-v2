@@ -398,7 +398,7 @@ def restore(
         project,
         actor="ai_agent",
         tool="git.local",
-        action=f"restore local working tree: state={state_fingerprint}",
+        action=f"restore local working tree: state={state_fingerprint}; keep_backup={bool(keep_backup)}",
         path=".git",
         command=f"git reset --hard {target_sha}",
         approval_id=approval_id if confirm else "",
