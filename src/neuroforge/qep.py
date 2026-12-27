@@ -620,11 +620,13 @@ def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evid
             return {"ok": False, "domain": "QEP", "error": "invalid_transition: VERIFIED requires an implemented or verifying task.", "task_id": tid, "state": prev}
         if not evidence_list:
             return {"ok": False, "domain": "QEP", "error": "evidence_required: VERIFIED requires recorded evidence (actual test/check/runtime observation).", "task_id": tid, "state": prev, "rule": "implemented_is_not_verified"}
-        failed_checks = [k for k, v in checks.items() if v is not True]
+        effective_checks = {**t.get("checks", {}), **checks}
+        failed_checks = [k for k, v in effective_checks.items() if v is not True]
         if failed_checks:
-            # verification was attempted and failed → keep the task not verified, record failure evidence
+            # A fresh verification must resolve every previously failed check,
+            # not merely submit a different passing check.
             t["evidence"] = t.get("evidence", []) + [{"type": "verification_failure", "detail": e if isinstance(e, str) else json.dumps(e, ensure_ascii=False), "at": now()} for e in evidence_list]
-            t["checks"] = {**t.get("checks", {}), **checks}
+            t["checks"] = effective_checks
             t["state"] = "PARTIALLY_COMPLETED" if prev in {"IMPLEMENTED", "VERIFYING", "PARTIALLY_COMPLETED"} else prev
             if t["state"] != prev:
                 t["history"].append({"at": now(), "from": prev, "to": t["state"], "note": "verification checks failed: " + ", ".join(failed_checks), "agent": agent})
@@ -647,7 +649,7 @@ def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evid
     if evidence_list:
         t["evidence"] = t.get("evidence", []) + [{"type": ("evidence" if state != "VERIFIED" else "verification_evidence"), "detail": e if isinstance(e, str) else json.dumps(e, ensure_ascii=False), "at": now(), "agent": agent or None} for e in evidence_list]
     if checks:
-        t["checks"] = {**t.get("checks", {}), **checks}
+        t["checks"] = effective_checks if state == "VERIFIED" else {**t.get("checks", {}), **checks}
     if blockers:
         t["blockers"] = blockers
     if state == "BLOCKED":
@@ -989,6 +991,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     rejected: list[dict[str, Any]] = []
     integrated: list[str] = []
     accepted_task_ids: list[str] = []
+    verification_pending: list[str] = []
     conflicts: list[dict[str, Any]] = []
     duplicates: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
@@ -1056,6 +1059,9 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
             rejected.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "reasons": reasons})
         else:
             accepted_outputs.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "evidence": ev, "checks": checks, "notes": str(o.get("notes") or "")})
+            if claimed == "VERIFIED":
+                verification_pending.append(tid)
+                warnings.append({"task_id": tid, "agent": agent, "warning": "agent_reported_verified_requires_independent_verification", "reported_checks": checks})
             if tid and tid not in accepted_task_ids:
                 accepted_task_ids.append(tid)
 
@@ -1072,17 +1078,22 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                 continue
             if not apply or tid not in execution["tasks"]:
                 continue
+            reported_state = a["claimed_state"]
+            target_state = "IMPLEMENTED" if reported_state == "VERIFIED" else reported_state
             note_text = a["notes"] or f"agent output from {a['agent']}"
-            current_state = execution["tasks"][tid]["state"]
-            if a["claimed_state"] == "VERIFIED" and current_state == "NOT_STARTED":
-                implemented = update_task(project, tid, "IMPLEMENTED", evidence=a["evidence"], note=f"integration accepted implementation: {note_text}", agent=a["agent"])
-                if not implemented.get("ok"):
-                    apply_errors.append({"task_id": tid, "error": implemented.get("error")})
-                    continue
-                execution = _read_execution(project) or execution
-            res = update_task(project, tid, a["claimed_state"], evidence=a["evidence"], checks=a["checks"] or None, note=note_text, agent=a["agent"])
+            if reported_state == "VERIFIED":
+                note_text = (note_text + "; " if note_text else "") + "Agent reported VERIFIED, but this review does not execute checks; independent verification is required."
+            # Agent-supplied check booleans are assertions, not executed results.
+            # Preserve the evidence as implementation context, but never persist
+            # those booleans as passing verification checks.
+            res = update_task(project, tid, target_state, evidence=a["evidence"], checks=None, note=note_text, agent=a["agent"])
             if res.get("ok"):
-                applied.append({"task_id": tid, "state": a["claimed_state"]})
+                applied.append({
+                    "task_id": tid,
+                    "state": target_state,
+                    "reported_state": reported_state,
+                    "verification_pending": reported_state == "VERIFIED",
+                })
                 execution = _read_execution(project) or execution
             else:
                 apply_errors.append({"task_id": tid, "error": res.get("error")})
@@ -1095,6 +1106,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     integration_status = (
         "PREVIEW_ONLY" if not apply
         else "PARTIAL" if apply_errors or len(applied) < len(accepted_task_ids)
+        else "APPLIED_PENDING_VERIFICATION" if verification_pending and applied
         else "APPLIED" if applied
         else "NOT_APPLIED"
     )
@@ -1104,6 +1116,8 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         "rejected": rejected, "conflicts": conflicts, "duplicates": duplicates, "warnings": warnings,
         "applied": applied, "apply_errors": apply_errors, "review_passed": ok,
         "integration_status": integration_status,
+        "verification_pending": verification_pending,
+        "independent_verification_required": bool(verification_pending),
         "review_scope": "structural_agent_report_review_only",
         "checks_executed": False,
         "evidence_provenance": "agent_reported_not_independently_executed",

@@ -1493,7 +1493,7 @@ def main(argv: list[str] | None = None) -> int:
                     human = (f"QEP resume: objective='{payload.get('objective')}' incomplete={payload.get('incomplete_tasks')} reverify_required={payload.get('reverify_required')} downgraded={len(payload.get('downgraded') or [])}" if payload.get("ok") else f"QEP resume error: {payload.get('error')}")
                 elif action == "review":
                     payload = qep.review_agent_outputs(args.project, outputs or [], apply=not args.no_apply)
-                    human = f"QEP review: passed={payload.get('review_passed')} integrated={payload.get('integrated')} rejected={len(payload.get('rejected') or [])} conflicts={len(payload.get('conflicts') or [])} duplicates={len(payload.get('duplicates') or [])}"
+                    human = f"QEP review: passed={payload.get('review_passed')} status={payload.get('integration_status')} integrated={payload.get('integrated')} verification_pending={payload.get('verification_pending')} rejected={len(payload.get('rejected') or [])} conflicts={len(payload.get('conflicts') or [])} duplicates={len(payload.get('duplicates') or [])}"
                 else:
                     payload = qep.qep_report(args.project)
                     s = (payload.get("execution") or {}).get("summary") or {}
