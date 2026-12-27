@@ -107,6 +107,7 @@ def test_observability_concurrent_appends_keep_every_record_and_unique_ids(tmp_p
     assert len(set(ids)) == total
     assert indexes == set(range(total))
 
+
 def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_path: Path, monkeypatch) -> None:
     project = make_project(tmp_path / "trust")
     low = trust.classify_operation(project, {"tool": "fs.read", "action": "read", "path": "app/calc.py"})
