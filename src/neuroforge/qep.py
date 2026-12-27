@@ -743,7 +743,7 @@ def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evid
 
 def update_task(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
     project_path = Path(project).expanduser().resolve()
-    with _execution_lock(project_path):
+    with _EXECUTION_THREAD_LOCK, _execution_lock(project_path):
         return _update_task_unlocked(
             project_path, task_id, state, evidence=evidence, checks=checks,
             note=note, agent=agent, blockers=blockers,
