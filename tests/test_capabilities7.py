@@ -112,6 +112,18 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     assert approved["ok"]
     after = trust.evaluate(project, actor="ai_agent", tool="fs.write", action="write", path="app/auth_permissions.py")
     assert after["decision"] == "allow" and after["risk"] == "HIGH"
+    # A valid approval for one HIGH-risk operation must not authorize another.
+    cross_operation = trust.evaluate(
+        project, actor="ai_agent", tool="fs.write", action="write",
+        path="app/other_auth.py", approval_id=decision_high["request_id"],
+    )
+    assert cross_operation["decision"] == "require_approval"
+    # Environment and external side-effect context are part of the approval identity.
+    external_context = trust.evaluate(
+        project, actor="ai_agent", tool="fs.write", action="write",
+        path="app/auth_permissions.py", external=True,
+    )
+    assert external_context["decision"] == "require_approval"
     crit = trust.evaluate(project, actor="ai_agent", tool="shell.run", action="run", command="git push origin main --force")
     assert crit["decision"] == "require_approval" and crit["risk"] == "CRITICAL"
     wrong_ack = trust.approve(project, crit["request_id"], approved_by="Project Owner")
