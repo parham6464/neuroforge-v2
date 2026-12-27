@@ -310,9 +310,9 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
         if match:
             op = {"op": "DROP_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table and its data"}
         if not op:
-        match = re.search(r"drop\s+database\s+(?:if\s+exists\s+)?([\w.]+)", low)
-        if match:
-            op = {"op": "DROP_DATABASE", "database": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops an entire database and its data"}
+            match = re.search(r"drop\s+database\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_DATABASE", "database": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops an entire database and its data"}
         if not op:
             match = re.search(r"drop\s+schema\s+(?:if\s+exists\s+)?([\w.]+)", low)
             if match:
@@ -321,11 +321,11 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             match = re.search(r"truncate\s+(?:table\s+)?(?:only\s+)?([\w.]+)", low)
             if match:
                 op = {"op": "TRUNCATE_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "truncates every row in a table; stored data is lost"}
+        if not op:
             match = re.search(r"drop\s+column\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
                 table_m = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)", low)
                 op = {"op": "DROP_COLUMN", "table": (table_m.group(1) if table_m else ""), "column": match.group(1), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
-        if not op:
         if not op:
             match = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.]+)\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?([\w]+)", low)
             if match:
@@ -338,6 +338,7 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             match = re.search(r"drop\s+view\s+(?:if\s+exists\s+)?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_VIEW", "view": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a database view that may be consumed by application code"}
+        if not op:
             match = re.search(r"rename\s+column\s+[`\"\[]?([\w]+)[`\"\]]?\s+to\s+[`\"\[]?([\w]+)", low)
             if match:
                 op = {"op": "RENAME_COLUMN", "column": match.group(1), "new_column": match.group(2), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a column; legacy code/clients using the old name break"}
