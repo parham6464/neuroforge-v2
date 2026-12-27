@@ -235,10 +235,18 @@ def append_jsonl(path: Path, record: dict[str, Any]) -> None:
 
 
 def read_jsonl(path: Path, limit: int = 5000) -> list[dict[str, Any]]:
-    if not path.is_file():
+    """Read only the newest ``limit`` valid JSON objects with bounded line-buffer memory."""
+    from collections import deque
+
+    bounded_limit = max(0, int(limit))
+    if bounded_limit == 0 or not path.is_file():
         return []
+    tail: deque[str] = deque(maxlen=bounded_limit)
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            tail.append(line)
     rows: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]:
+    for line in tail:
         line = line.strip()
         if not line:
             continue
