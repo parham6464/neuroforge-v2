@@ -1514,8 +1514,12 @@ def run_dsi(
     out_path = Path(output_dir).expanduser().resolve() if output_dir else None
     target_path = Path(target).expanduser().resolve() if target else None
     cache_path = Path(cache_dir).expanduser().resolve() if cache_dir else None
+    effective_cache = cache_path if cache_path is not None else (out_path / "cache" if out_path else None)
+    candidates = [("output_dir", out_path), ("cache_dir", cache_path)]
+    if cache_path is None and effective_cache is not None:
+        candidates.append(("effective_cache", effective_cache))
     unsafe_writes: list[str] = []
-    for label, candidate in (("output_dir", out_path), ("cache_dir", cache_path)):
+    for label, candidate in candidates:
         if candidate is None:
             continue
         if _path_is_within(candidate, src_path):
@@ -1535,7 +1539,6 @@ def run_dsi(
             "target_modified": False,
             "limitations": ["The requested write path was rejected before analysis or artifact creation."],
         }
-    effective_cache = cache_path if cache_path is not None else (out_path / "cache" if out_path else None)
     inventory = inventory_source(src_path)
     analysis = analyze_code(src_path, cache_dir=effective_cache, max_files=max_files)
     license_report = _detect_license(src_path)
