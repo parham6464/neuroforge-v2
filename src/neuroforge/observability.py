@@ -9,6 +9,7 @@ not promised for external/nondeterministic services.
 from __future__ import annotations
 
 import hashlib
+import uuid
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,8 @@ def _ledger(project: Path) -> Path:
 
 
 def _event_id(kind: str, ts: str, count: int) -> str:
-    return "evt-" + hashlib.sha1(f"{kind}|{ts}|{count}".encode()).hexdigest()[:12]
+    # UUIDs avoid collisions when independent processes append at the same time.
+    return "evt-" + uuid.uuid4().hex[:16]
 
 
 def _clean(value: Any) -> Any:
@@ -41,9 +43,8 @@ def load_events(project: str | Path) -> list[dict[str, Any]]:
 
 def record_event(project: str | Path, kind: str, **data: Any) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
-    events = load_events(project)
     ts = now()
-    event = {"id": _event_id(kind, ts, len(events) + 1), "ts": ts, "kind": str(kind), "data": _clean({k: v for k, v in data.items() if v is not None})}
+    event = {"id": _event_id(kind, ts, 0), "ts": ts, "kind": str(kind), "data": _clean({k: v for k, v in data.items() if v is not None})}
     append_jsonl(_ledger(project), event)
     return {"ok": True, "event": event, "ledger": str(_ledger(project))}
 
