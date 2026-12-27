@@ -501,7 +501,7 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
         if not op:
             match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+rename\s+column\s+[`"\[]?([\w]+)[`"\]]?\s+to\s+[`"\[]?([\w]+)", low)
             if match:
-                op = {"op": "RENAME_COLUMN", "column": match.group(1), "new_column": match.group(2), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a column; legacy code/clients using the old name break"}
+                op = {"op": "RENAME_COLUMN", "table": match.group(1), "column": match.group(2), "new_column": match.group(3), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a column; legacy code/clients using the old name break"}
         if not op:
             match = re.search(r"^\s*alter\s+(?:table\s+)?(?:[`\"\[]?([\w.]+)[`\"\]]?\s+)?(?:alter\s+)?column\s+[`\"\[]?([\w]+)[`\"\]]?\s+(?:set\s+data\s+)?type\s+([\w()\s,]+)", low)
             if match:
