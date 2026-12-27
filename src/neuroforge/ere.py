@@ -299,12 +299,17 @@ def _classify_operation(op: dict[str, Any]) -> dict[str, Any]:
 
 
 def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
-    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql or "", flags=re.S)
+    text = re.sub(
+        r"--[^\n]*|/\*.*?\*/",
+        lambda match: " " + "\n" * match.group(0).count("\n"),
+        sql or "",
+        flags=re.S,
+    )
     ops: list[dict[str, Any]] = []
-    statements = [part.strip() for part in text.split(";") if part.strip()]
-    for stmt in statements:
+    statements = [(match.group(0).strip(), match.start()) for match in re.finditer(r"[^;]+(?:;|$)", text) if match.group(0).strip()]
+    for stmt, offset in statements:
         low = stmt.lower()
-        line = 1
+        line = text.count("\n", 0, offset) + 1
         op: dict[str, Any] | None = None
         match = re.search(r'drop\s+database\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)', low)
         if match:
