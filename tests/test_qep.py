@@ -576,3 +576,50 @@ def test_qep_concurrent_task_updates_preserve_both_ledger_changes(tmp_path: Path
     ledger = json.loads((project / ".neuroforge" / "qep" / "execution.json").read_text(encoding="utf-8"))
     assert all(ledger["tasks"][tid]["evidence"] for tid in ("A", "B"))
 
+def test_qep_agent_review_rejects_non_true_checks_and_unapplied_tasks(tmp_path: Path) -> None:
+    proj = tmp_path / "review-check-integrity"
+    proj.mkdir()
+    qep.start_execution(
+        proj,
+        [
+            {"id": "A", "title": "Upstream task", "files": ["a.py"]},
+            {"id": "B", "title": "Dependent task", "files": ["b.py"], "depends_on": ["A"]},
+        ],
+        capacity=2,
+    )
+
+    preview = qep.review_agent_outputs(
+        proj,
+        [{
+            "task_id": "A",
+            "agent": "agent-preview",
+            "claimed_state": "VERIFIED",
+            "changed_files": ["a.py"],
+            "evidence": ["pytest reported failures"],
+            "checks": {"tests": "failed"},
+        }],
+        apply=False,
+    )
+    assert preview["review_passed"] is False
+    assert preview["integrated"] == []
+    assert any("verification_checks_failed" in reason for item in preview["rejected"] for reason in item["reasons"])
+    assert qep.execution_status(proj)["tasks"]["A"]["state"] == "NOT_STARTED"
+
+    dependent = qep.review_agent_outputs(
+        proj,
+        [{
+            "task_id": "B",
+            "agent": "agent-implementation",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["b.py"],
+            "evidence": ["implementation written"],
+            "checks": {},
+        }],
+        apply=True,
+    )
+    assert dependent["review_passed"] is False
+    assert dependent["integrated"] == []
+    assert dependent["applied"] == []
+    assert any("dependencies_not_verified" in reason for item in dependent["rejected"] for reason in item["reasons"])
+    assert qep.execution_status(proj)["tasks"]["B"]["state"] == "NOT_STARTED"
+
