@@ -25,6 +25,7 @@ Core pieces (stdlib only, deterministic):
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -32,7 +33,7 @@ import re
 import threading
 import uuid
 from contextlib import contextmanager
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .nfutil import clip, now, read_json, write_json
@@ -241,6 +242,44 @@ def quality_contract(task: str, *, acceptance: list[str] | None = None, files: l
 # ---------------------------------------------------------------------------------------------
 
 
+def _normalize_relative_file_path(value: Any, *, allow_directory: bool = False) -> tuple[str | None, str | None]:
+    if isinstance(value, Path):
+        raw = value.as_posix().strip()
+    elif isinstance(value, str):
+        raw = value.strip()
+    else:
+        return None, "path_must_be_string"
+    raw = raw.replace("\\", "/")
+    if not raw:
+        return None, "empty_path"
+    if raw.startswith("/") or PureWindowsPath(raw).is_absolute() or re.match(r"^[A-Za-z]:", raw):
+        return None, "absolute_path_not_allowed"
+    parts = PurePosixPath(raw).parts
+    if ".." in parts:
+        return None, "parent_traversal_not_allowed"
+    normalized = PurePosixPath(raw).as_posix()
+    if normalized in {"", "."}:
+        return (".", None) if allow_directory and normalized == "." else (None, "path_must_name_a_file")
+    if raw.endswith("/"):
+        if not allow_directory:
+            return None, "changed_file_must_be_a_file"
+        normalized = normalized.rstrip("/") + "/"
+    return normalized, None
+
+
+def _file_matches_scope(path: str, scope: str) -> bool:
+    candidate = path.casefold()
+    pattern = scope.casefold()
+    if pattern == ".":
+        return True
+    if any(char in pattern for char in "*?["):
+        return fnmatch.fnmatchcase(candidate, pattern)
+    base = pattern.rstrip("/")
+    if pattern.endswith("/") or not PurePosixPath(base).suffix:
+        return candidate == base or candidate.startswith(base + "/")
+    return candidate == base
+
+
 def _normalize_tasks(tasks: list[Any]) -> tuple[list[dict[str, Any]], list[str]]:
     out: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -262,6 +301,24 @@ def _normalize_tasks(tasks: list[Any]) -> tuple[list[dict[str, Any]], list[str]]
         if not title:
             errors.append(f"task {tid}: empty title/text")
             continue
+        raw_files = item.get("files")
+        if raw_files is not None:
+            file_values = [raw_files] if isinstance(raw_files, (str, Path)) else raw_files
+            if not isinstance(file_values, (list, tuple, set)):
+                errors.append(f"task {tid}: files must be a string or a list of relative paths")
+                continue
+            normalized_files: list[str] = []
+            invalid_file_scope = False
+            for file_value in file_values:
+                normalized_file, file_error = _normalize_relative_file_path(file_value, allow_directory=True)
+                if file_error:
+                    errors.append(f"task {tid}: invalid file scope {file_value!r}: {file_error}")
+                    invalid_file_scope = True
+                elif normalized_file:
+                    normalized_files.append(normalized_file)
+            if invalid_file_scope:
+                continue
+            item["files"] = sorted(set(normalized_files))
         item["id"] = tid
         item["title"] = title
         item["_index"] = idx
