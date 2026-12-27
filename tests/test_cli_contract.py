@@ -281,3 +281,15 @@ def test_mcp_invalid_jsonrpc_inputs_return_protocol_errors_without_crashing(tmp_
     responses = [json.loads(line) for line in completed.stdout.decode("utf-8").splitlines() if line.strip()]
     assert responses[0]["error"]["code"] == -32600
     assert responses[1]["id"] == 9 and responses[1]["result"] == {}
+
+
+
+def test_observability_cli_cannot_forge_reserved_events(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "obs-reserved-cli")
+    result = run_cli([
+        "observe", "record", "--project", str(project), "--kind", "verify.result",
+        "--data", '{"status":"PASS","gate":"PASS"}', "--json",
+    ])
+    assert result.returncode == 1
+    payload = json.loads(result.stdout.decode("utf-8"))
+    assert payload["ok"] is False and payload["error"] == "reserved_event_kind"
