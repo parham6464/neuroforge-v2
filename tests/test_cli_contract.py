@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from conftest import SRC, run_cli
+
 from neuroforge.mcp import handle_message
 
 
