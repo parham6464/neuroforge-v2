@@ -498,6 +498,13 @@ def manifest() -> dict[str, Any]:
             "secret_path_arguments_require_critical_approval": True,
             "sensitive_git_mutations_are_not_in_read_allowlist": True,
         },
+        "git_mutation_policy": {
+            "checkpoint_requires_single_use_approval": True,
+            "checkpoint_approval_binds_worktree_snapshot_and_commit_message": True,
+            "restore_requires_single_use_approval_and_explicit_confirmation": True,
+            "restore_approval_binds_target_worktree_snapshot_and_backup_setting": True,
+            "neuroforge_runtime_state_is_excluded_from_checkpoints_and_stashes": True,
+        },
         "principles": [
             "Least privilege: plugins and adapters are read-only until explicitly granted.",
             "Unlisted tools are denied for restricted actors.",
