@@ -380,6 +380,19 @@ def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tm
     assert delegated["scope_files"] == ["src/auth.py"]
     assert delegated["quality_contract"]["contract_fingerprint"] == single_file_contract["contract_fingerprint"]
 
+    missing_files = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "A",
+            "agent": "agent-1",
+            "claimed_state": "IMPLEMENTED",
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert any("changed_files_required_for_declared_scope" in reason for reason in missing_files["rejected"][0]["reasons"])
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "NOT_STARTED"
+
     out_of_scope = qep.review_agent_outputs(
         project,
         [{
