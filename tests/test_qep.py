@@ -172,6 +172,10 @@ def test_qep_test_c_dependencies_cycles_and_premature_completion(tmp_path: Path)
     assert qep.update_task(proj, "C", "IMPLEMENTED", evidence=["integration tests prepared"])["ok"]
     r = qep.update_task(proj, "C", "VERIFIED", evidence=["pytest tests/test_integration.py -q: 3 passed"], checks={"tests_pass": True})
     assert r["ok"] is True and r["summary"]["all_tasks_verified"] is True and r["summary"]["verified"] == 3
+    # A verified upstream task cannot be silently reopened while verified dependents remain.
+    reopened = qep.update_task(proj, "A", "IMPLEMENTED", evidence=["new implementation"])
+    assert reopened["ok"] is False and "VERIFIED is terminal" in reopened["error"]
+    assert qep.execution_status(proj)["summary"]["all_tasks_verified"] is True
     st = qep.execution_status(proj)
     assert st["summary"]["all_tasks_verified"] is True and st["summary"]["claims_complete_without_evidence"] == []
     # zero task execution never reports all_tasks_verified
