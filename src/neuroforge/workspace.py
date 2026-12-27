@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .paths import workspace_root
@@ -58,6 +58,29 @@ def markdown_tables(text: str) -> list[list[list[str]]]:
     return tables
 
 
+def _safe_map_path(base: Path, raw_path: str) -> Path | None:
+    raw = str(raw_path or "").strip()
+    if not raw:
+        return None
+    windows_path = PureWindowsPath(raw)
+    if Path(raw).is_absolute() or windows_path.is_absolute() or windows_path.drive:
+        return None
+    normalized = raw.replace("\\", "/")
+    relative = PurePosixPath(normalized)
+    if ".." in relative.parts or relative.parts in {(), (".",)}:
+        return None
+    root = base.resolve()
+    try:
+        candidate = (root / Path(*relative.parts)).resolve()
+        candidate.relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    try:
+        return candidate if candidate.is_file() else None
+    except OSError:
+        return None
+
+
 def load_maps(root: Path | None = None) -> list[dict[str, Any]]:
     base = root or workspace_root()
     text = (base / "MAP.md").read_text(encoding="utf-8")
@@ -72,12 +95,16 @@ def load_maps(root: Path | None = None) -> list[dict[str, Any]]:
             link_match = re.search(r"\]\(([^)]+)\)", row[2])
             if not id_match or not link_match:
                 continue
+            relative_file = link_match.group(1).strip()
+            resolved_file = _safe_map_path(base, relative_file)
+            if resolved_file is None:
+                continue
             maps.append(
                 {
                     "id": id_match.group(1),
                     "area": row[1].strip(),
-                    "file": link_match.group(1).strip(),
-                    "path": str((base / link_match.group(1)).resolve()),
+                    "file": relative_file,
+                    "path": str(resolved_file),
                     "read_when": row[3].strip(),
                     "check": row[4].strip(),
                 }
