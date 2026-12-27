@@ -161,7 +161,7 @@ def write_json(path: Path, data: Any) -> str:
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
         with _APPEND_JSONL_THREAD_LOCK, _append_jsonl_process_lock(path):
-            temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             temporary.replace(path)
     finally:
         try:
@@ -169,6 +169,7 @@ def write_json(path: Path, data: Any) -> str:
         except OSError:
             pass
     return str(path)
+
 
 def read_json(path: Path, default: Any = None) -> Any:
     try:
