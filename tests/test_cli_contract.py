@@ -253,6 +253,14 @@ def test_mcp_invalid_jsonrpc_inputs_return_protocol_errors_without_crashing(tmp_
         response = handle_message(invalid, str(project))
         assert response is not None and response["error"]["code"] == -32600
 
+    assert handle_message({"jsonrpc": "2.0", "method": "ping"}, str(project)) is None
+    assert handle_message({"jsonrpc": "2.0", "method": "initialize"}, str(project)) is None
+    assert handle_message({"jsonrpc": "2.0", "method": "tools/list"}, str(project)) is None
+    assert handle_message({"jsonrpc": "2.0", "method": "ping", "params": []}, str(project)) is None
+    assert handle_message({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "missing"}}, str(project)) is None
+    explicit_null_id = handle_message({"jsonrpc": "2.0", "id": None, "method": "ping"}, str(project))
+    assert explicit_null_id == {"jsonrpc": "2.0", "id": None, "result": {}}
+
     bad_version = handle_message({"jsonrpc": "1.0", "id": 1, "method": "ping"}, str(project))
     assert bad_version is not None and bad_version["error"]["code"] == -32600
 
