@@ -6,7 +6,21 @@ from pathlib import Path
 
 from conftest import run_cli
 
-from neuroforge import gitops, graph
+from neuroforge import gitops, graph, trust
+
+
+class _InteractiveStdin:
+    def isatty(self) -> bool:
+        return True
+
+
+def _approve_restore(monkeypatch, project: Path, request_id: str) -> str:
+    monkeypatch.setattr(trust.sys, "stdin", _InteractiveStdin())
+    monkeypatch.setattr(trust, "_local_owner_identity", lambda: "Project Owner")
+    monkeypatch.setattr("builtins.input", lambda _prompt: f"APPROVE {request_id}")
+    result = trust.approve(project, request_id, approved_by="Project Owner")
+    assert result["ok"] is True, result
+    return result["approval"]["approval_id"]
 
 
 def make_repo_project(root: Path, *, git_repo: bool = False) -> Path:
@@ -125,7 +139,7 @@ def test_causal_graph_cli_writes_standalone_index_html_and_json(tmp_path: Path) 
     assert graph.status(project)["stale"] is False
 
 
-def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp_path: Path) -> None:
+def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp_path: Path, monkeypatch) -> None:
     plain = make_repo_project(tmp_path / "nogit")
     status = gitops.status(plain)
     assert status["is_repo"] is False
@@ -138,18 +152,29 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     ident = gitops.identity(project)
     assert ident["configured"] is True and ident["effective"] == {"name": "Project Owner", "email": "owner@example.com"}
     assert ident["agent_like_identity"] is False and ident["identity_changed"] is False
-    checkpoint = gitops.create_checkpoint(project, "chore: baseline before change")
+    checkpoint_request = gitops.create_checkpoint(project, "chore: baseline before change")
+    assert checkpoint_request["ok"] is False and checkpoint_request["requires_approval"] is True
+    checkpoint_token = _approve_restore(monkeypatch, project, checkpoint_request["request_id"])
+    checkpoint = gitops.create_checkpoint(
+        project, "chore: baseline before change", approval_id=checkpoint_token,
+    )
     assert checkpoint["ok"] is True and checkpoint["created"] is True
     assert checkpoint["author"] == {"name": "Project Owner", "email": "owner@example.com"}
     assert checkpoint["pushed"] is False
     first_sha = checkpoint["sha"]
+    assert (project / ".neuroforge" / "trust" / "audit.jsonl").exists()
     assert gitops.status(project)["clean"] is True
     log = gitops.log(project)
     assert log["count"] == 1 and log["commits"][0]["author"] == "Project Owner" and log["commits"][0]["sha"] == first_sha
 
     # second checkpoint with tracked modification
     (project / "app" / "core.py").write_text("VALUE = 2\n\n\ndef helper(x: int) -> int:\n    return x + VALUE\n", encoding="utf-8")
-    second = gitops.create_checkpoint(project, "feat: change core value")
+    second_request = gitops.create_checkpoint(project, "feat: change core value")
+    assert second_request["requires_approval"] is True
+    second_token = _approve_restore(monkeypatch, project, second_request["request_id"])
+    second = gitops.create_checkpoint(
+        project, "feat: change core value", approval_id=second_token,
+    )
     assert second["ok"] is True and second["sha"] != first_sha and second["files_checkpointed"] == 1
 
     # dirty work + untracked file: restore requires explicit confirm and preserves a safety stash
@@ -158,15 +183,29 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     preview = gitops.restore(project, first_sha)
     assert preview["ok"] is False and preview["requires_confirmation"] is True
     assert preview["preview"]["target"].startswith(first_sha) and preview["preview"]["dirty_files"] >= 1
+    assert preview["requires_approval"] is True and preview["request_id"]
+    blocked = gitops.restore(project, first_sha, confirm=True)
+    assert blocked["ok"] is False and blocked["requires_approval"] is True
+    approval_id = _approve_restore(monkeypatch, project, preview["request_id"])
+    (project / "scratch.txt").write_text("changed after approval\\n", encoding="utf-8")
+    stale_approval = gitops.restore(project, first_sha, confirm=True, approval_id=approval_id)
+    assert stale_approval["ok"] is False and stale_approval["requires_approval"] is True
+    assert stale_approval["request_id"] != preview["request_id"]
+    approval_id = _approve_restore(monkeypatch, project, stale_approval["request_id"])
+    no_backup = gitops.restore(
+        project, first_sha, confirm=True, keep_backup=False, approval_id=approval_id,
+    )
+    assert no_backup["ok"] is False and no_backup["requires_approval"] is True
     head_before = gitops.status(project)["head"]
     assert head_before == second["sha"]  # nothing changed without confirmation
     assert "VALUE = 3" in (project / "app" / "core.py").read_text(encoding="utf-8")
 
-    restored = gitops.restore(project, first_sha, confirm=True)
+    restored = gitops.restore(project, first_sha, confirm=True, approval_id=approval_id)
     assert restored["ok"] is True and restored["restored"] is True and restored["restored_to"].startswith(first_sha)
     assert restored["safety_backup"] is True and len(restored["backup_stash"]) >= 7
     assert "VALUE = 1" in (project / "app" / "core.py").read_text(encoding="utf-8")
     assert not (project / "scratch.txt").exists()
+    assert (project / ".neuroforge" / "trust" / "audit.jsonl").exists()
     stash_list = subprocess.run(["git", "-C", str(project), "stash", "list"], capture_output=True, text=True).stdout
     assert "neuroforge-safety-backup" in stash_list
     # unknown ref is rejected
@@ -180,21 +219,40 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     assert after == "NeuroForge Agent"
 
 
-def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path) -> None:
+def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path, monkeypatch) -> None:
     project = make_repo_project(tmp_path / "cligit", git_repo=True)
     assert json.loads(run_cli(["git", "status", "--project", str(project), "--json"]).stdout.decode("utf-8"))["dirty"] is True
-    cp = run_cli(["git", "checkpoint", "--project", str(project), "--message", "chore: cli baseline", "--json"])
+    cp_request = run_cli(["git", "checkpoint", "--project", str(project), "--message", "chore: cli baseline", "--json"])
+    cp_request_data = json.loads(cp_request.stdout.decode("utf-8"))
+    assert cp_request.returncode == 1 and cp_request_data["requires_approval"] is True
+    cp_token = _approve_restore(monkeypatch, project, cp_request_data["request_id"])
+    cp = run_cli([
+        "git", "checkpoint", "--project", str(project), "--message", "chore: cli baseline",
+        "--approval-id", cp_token, "--json",
+    ])
     assert cp.returncode == 0, cp.stderr.decode("utf-8", "replace")
     cp_data = json.loads(cp.stdout.decode("utf-8"))
     assert cp_data["ok"] is True and cp_data["message"] == "chore: cli baseline"
     (project / "README.md").write_text("# Changed\n", encoding="utf-8")
-    cp2 = json.loads(run_cli(["git", "checkpoint", "--project", str(project), "--message", "docs: change readme", "--json"]).stdout.decode("utf-8"))
+    cp2_request = json.loads(run_cli([
+        "git", "checkpoint", "--project", str(project), "--message", "docs: change readme", "--json",
+    ]).stdout.decode("utf-8"))
+    cp2_token = _approve_restore(monkeypatch, project, cp2_request["request_id"])
+    cp2 = json.loads(run_cli([
+        "git", "checkpoint", "--project", str(project), "--message", "docs: change readme",
+        "--approval-id", cp2_token, "--json",
+    ]).stdout.decode("utf-8"))
+    (project / "README.md").write_text("# Dirty work\n", encoding="utf-8")
     refused = run_cli(["git", "restore", "--project", str(project), "--ref", cp_data["sha"], "--json"])
     assert refused.returncode == 1
     refused_data = json.loads(refused.stdout.decode("utf-8"))
     assert refused_data["requires_confirmation"] is True
-    (project / "README.md").write_text("# Dirty work\n", encoding="utf-8")
-    ok = run_cli(["git", "restore", "--project", str(project), "--ref", cp_data["sha"], "--confirm", "--json"])
+    assert refused_data["requires_approval"] is True and refused_data["request_id"]
+    approval_id = _approve_restore(monkeypatch, project, refused_data["request_id"])
+    ok = run_cli([
+        "git", "restore", "--project", str(project), "--ref", cp_data["sha"],
+        "--confirm", "--approval-id", approval_id, "--json",
+    ])
     assert ok.returncode == 0, ok.stderr.decode("utf-8", "replace")
     ok_data = json.loads(ok.stdout.decode("utf-8"))
     assert ok_data["ok"] is True and ok_data["restored_to"].startswith(cp_data["sha"]) and ok_data["safety_backup"] is True
@@ -202,3 +260,19 @@ def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path) ->
     ident = json.loads(run_cli(["git", "identity", "--project", str(project), "--json"]).stdout.decode("utf-8"))
     assert ident["identity_changed"] is False and ident["effective"]["name"] == "Project Owner"
     assert cp2["ok"] is True
+
+
+def test_git_checkpoint_approval_is_bound_to_worktree_content(tmp_path: Path, monkeypatch) -> None:
+    project = make_repo_project(tmp_path / "checkpoint-binding", git_repo=True)
+    request = gitops.create_checkpoint(project, "chore: approved snapshot")
+    assert request["requires_approval"] is True
+    token = _approve_restore(monkeypatch, project, request["request_id"])
+
+    (project / "app" / "core.py").write_text("VALUE = 99\n", encoding="utf-8")
+    replay = gitops.create_checkpoint(
+        project, "chore: approved snapshot", approval_id=token,
+    )
+    assert replay["ok"] is False and replay["requires_approval"] is True
+    assert replay["request_id"] != request["request_id"]
+    assert gitops.status(project)["head"] in {"", None}
+    assert gitops.status(project)["dirty"] is True

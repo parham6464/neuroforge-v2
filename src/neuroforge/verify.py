@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import os
@@ -114,29 +115,86 @@ def _discover_test_command(project: Path) -> str | None:
     return None
 
 
-def _validate_public_url(url: str) -> tuple[bool, str]:
-    """Reject loopback/private/link-local destinations, including DNS answers."""
+def _resolve_public_addresses(url: str) -> tuple[list[str], str]:
+    """Resolve once, reject every non-public answer, and return literal IPs for pinning."""
     try:
         parsed = urlsplit(str(url or ""))
         if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
-            return False, "URL must be an absolute HTTP(S) URL with a hostname."
+            return [], "URL must be an absolute HTTP(S) URL with a hostname."
         if parsed.username or parsed.password:
-            return False, "URLs containing embedded credentials are not allowed."
+            return [], "URLs containing embedded credentials are not allowed."
         host = parsed.hostname.rstrip(".").lower()
         if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".test")):
-            return False, "Local or internal hostnames are not allowed in URL smoke checks."
+            return [], "Local or internal hostnames are not allowed in URL smoke checks."
+        port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
         try:
             addresses = [ipaddress.ip_address(host)]
         except ValueError:
-            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme.lower() == "https" else 80), type=socket.SOCK_STREAM)
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
             addresses = list({ipaddress.ip_address(info[4][0]) for info in infos})
         if not addresses:
-            return False, "Hostname did not resolve to a public address."
+            return [], "Hostname did not resolve to a public address."
         if any(not address.is_global for address in addresses):
-            return False, "Private, loopback, link-local or otherwise non-public destinations are blocked."
-        return True, ""
+            return [], "Private, loopback, link-local or otherwise non-public destinations are blocked."
+        return [str(address) for address in sorted(addresses, key=lambda item: (item.version, int(item)))], ""
     except (OSError, ValueError) as exc:
-        return False, f"Could not validate public URL destination: {type(exc).__name__}"
+        return [], f"Could not validate public URL destination: {type(exc).__name__}"
+
+
+def _validate_public_url(url: str) -> tuple[bool, str]:
+    """Reject loopback/private/link-local destinations, including every DNS answer."""
+    addresses, reason = _resolve_public_addresses(url)
+    return bool(addresses), reason
+
+
+def _pinned_ip_for_request(request: Any) -> str:
+    addresses, reason = _resolve_public_addresses(request.full_url)
+    if not addresses:
+        raise urllib.error.URLError(reason)
+    return addresses[0]
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host: str, *, pinned_ip: str, **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._pinned_ip = pinned_ip
+
+    def connect(self) -> None:
+        self.sock = socket.create_connection((self._pinned_ip, self.port), self.timeout, self.source_address)
+        if self._tunnel_host:
+            self._tunnel()
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host: str, *, pinned_ip: str, **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._pinned_ip = pinned_ip
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self._pinned_ip, self.port), self.timeout, self.source_address)
+        if self._tunnel_host:
+            self.sock = sock
+            self._tunnel()
+            sock = self.sock
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, request: Any) -> Any:
+        pinned_ip = _pinned_ip_for_request(request)
+        return self.do_open(
+            lambda host, **kwargs: _PinnedHTTPConnection(host, pinned_ip=pinned_ip, **kwargs),
+            request,
+        )
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, request: Any) -> Any:
+        pinned_ip = _pinned_ip_for_request(request)
+        return self.do_open(
+            lambda host, **kwargs: _PinnedHTTPSConnection(host, pinned_ip=pinned_ip, **kwargs),
+            request,
+        )
 
 
 class _PublicRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -159,7 +217,12 @@ def _check_url(url: str, timeout: int = 20, *, project: Path) -> dict[str, Any]:
         return {"status": "blocked", "reason": "URL smoke check blocked by NeuroForge Trust policy.", "trust_decision": decision, "duration_ms": int((time.perf_counter() - started) * 1000)}
     request = urllib.request.Request(url, headers={"User-Agent": "NeuroForge-v2-QualityGate/2.0"})
     try:
-        opener = urllib.request.build_opener(_PublicRedirectHandler())
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            _PublicRedirectHandler(),
+            _PinnedHTTPHandler(),
+            _PinnedHTTPSHandler(),
+        )
         with opener.open(request, timeout=timeout) as response:
             body = response.read(400_000)
             code = int(getattr(response, "status", 0) or response.getcode() or 0)

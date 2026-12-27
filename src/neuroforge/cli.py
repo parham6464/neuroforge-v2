@@ -327,7 +327,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", "--output-dir", dest="out")
     p.add_argument("--cache-dir")
     p.add_argument("--allow-clone", action="store_true", help="Permit a remote clone attempt; a matching Trust approval is still required")
-    p.add_argument("--approval-id", default="", help="Exact Trust request fingerprint approved by the local owner")
+    p.add_argument("--approval-id", default="", help="One-time Trust approval token returned by the interactive local approval command")
     p.add_argument("--clone-dir")
     p.add_argument("--render-svg", action="store_true")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
@@ -428,7 +428,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--project", "-p", default=os.getcwd())
     p.add_argument("--message", default="")
     p.add_argument("--ref", default="")
-    p.add_argument("--confirm", action="store_true")
+    p.add_argument("--confirm", action="store_true", help="Confirm the preview; destructive restore also requires a one-time Trust approval token")
+    p.add_argument("--approval-id", default="", help="One-time Trust approval token returned by the interactive local approval command")
     p.add_argument("--no-backup", action="store_true")
     p.add_argument("--allow-empty", action="store_true")
     p.add_argument("--limit", type=int, default=15)
@@ -462,12 +463,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--network", default="")
     p.add_argument("--external", action="store_true")
     p.add_argument("--environment", default="")
-    p.add_argument("--approval-id", default="")
+    p.add_argument("--approval-id", default="", help="One-time Trust approval token returned by the interactive local approval command")
     p.add_argument("--content", default="")
     p.add_argument("--content-file", default="")
     p.add_argument("--limit", type=int, default=50)
-    p.add_argument("--request-id", default="")
-    p.add_argument("--approved-by", default="")
+    p.add_argument("--request-id", default="", help="Recent Trust request fingerprint to confirm interactively")
+    p.add_argument("--approved-by", default="", help="Must match the current OS login name; not an authentication credential")
     p.add_argument("--note", default="")
     p.add_argument("--acknowledge-critical", action="store_true")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
@@ -1096,11 +1097,18 @@ def main(argv: list[str] | None = None) -> int:
                 payload = gitops.log(project, args.limit)
                 human = "\n".join(f"{c['sha']} {c['subject']}" for c in payload.get("commits") or []) or "No commits"
             elif args.action == "checkpoint":
-                payload = gitops.create_checkpoint(project, args.message, allow_empty=bool(args.allow_empty))
-                human = f"Git checkpoint: {payload.get('sha')}" if payload.get("ok") else f"Git checkpoint refused: {payload.get('error')}"
+                payload = gitops.create_checkpoint(project, args.message, allow_empty=bool(args.allow_empty), approval_id=args.approval_id)
+                human = f"Git checkpoint: {payload.get('sha')}" if payload.get("ok") else f"Git checkpoint refused: {payload.get('error')} request_id={payload.get('request_id') or 'n/a'}"
             else:
-                payload = gitops.restore(project, args.ref, confirm=bool(args.confirm), keep_backup=not args.no_backup)
-                human = f"Git restore: {payload.get('restored_to')}" if payload.get("ok") else f"Git restore: {payload.get('error')}"
+                payload = gitops.restore(
+                    project, args.ref, confirm=bool(args.confirm),
+                    keep_backup=not args.no_backup, approval_id=args.approval_id,
+                )
+                human = (
+                    f"Git restore: {payload.get('restored_to')}"
+                    if payload.get("ok")
+                    else f"Git restore: {payload.get('error')} request_id={payload.get('request_id') or 'n/a'}"
+                )
             _emit(payload, as_json, human)
             if not payload.get("ok"):
                 code = 1
@@ -1154,7 +1162,12 @@ def main(argv: list[str] | None = None) -> int:
                     project, args.request_id, approved_by=args.approved_by,
                     note=args.note, acknowledge_critical=bool(args.acknowledge_critical),
                 )
-                human = f"Trust approval recorded for {args.request_id}" if payload.get("ok") else f"Trust approval rejected: {payload.get('error')}"
+                approval = payload.get("approval") or {}
+                human = (
+                    f"Trust approval recorded for {args.request_id}; "
+                    f"approval_id={approval.get('approval_id')} expires_at={approval.get('expires_at')}"
+                    if payload.get("ok") else f"Trust approval rejected: {payload.get('error')}"
+                )
             elif args.action == "audit-log":
                 payload = trust.audit_log(project, args.limit)
                 human = f"Trust audit log entries: {payload['count']}"

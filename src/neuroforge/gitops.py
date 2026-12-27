@@ -1,17 +1,22 @@
 """Safe, local-only Git version control helpers (status, identity, checkpoint, restore).
 
 NeuroForge never rewrites remote history, force-pushes, or invents a Git identity.
-Checkpoints are ordinary local commits made with the repository's existing identity;
-restores are destructive local operations that require explicit confirmation and keep
+Checkpoints are local commits made with the repository's existing identity and require an exact single-use Trust approval;
+restores are destructive local operations that require explicit confirmation plus a single-use Trust approval and keep
 a safety stash of uncommitted work by default.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any
 
+from . import trust
 from .nfutil import now
 
 AGENT_IDENTITY_RE = re.compile(r"(?i)(neuroforge|opencode|claude|anthropic|copilot|openai|chatgpt|\[bot\]|noreply@anthropic)")
@@ -68,6 +73,13 @@ def _operations_in_progress(project: Path) -> list[str]:
     return sorted(set(out))
 
 
+def _is_internal_state_path(value: str) -> bool:
+    normalized = str(value or "").replace("\\", "/")
+    if normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized == ".neuroforge" or normalized.startswith(".neuroforge/")
+
+
 def _porcelain(project: Path) -> list[dict[str, str]]:
     res = _git(project, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
     if not res["ok"]:
@@ -86,7 +98,12 @@ def _porcelain(project: Path) -> list[dict[str, str]]:
         if code[0] in {"R", "C"} and index < len(parts):
             original = parts[index]
             index += 1
-        rows.append({"code": code, "path": path.replace("\\", "/"), "original": original.replace("\\", "/")})
+        normalized_path = path.replace("\\", "/")
+        normalized_original = original.replace("\\", "/")
+        # Untracked NeuroForge state is runtime/audit data, never project source.
+        if code == "??" and _is_internal_state_path(normalized_path):
+            continue
+        rows.append({"code": code, "path": normalized_path, "original": normalized_original})
     return rows
 
 
@@ -187,7 +204,76 @@ def log(project: str | Path, limit: int = 15) -> dict[str, Any]:
     return {"ok": True, "is_repo": True, "count": len(commits), "commits": commits}
 
 
-def create_checkpoint(project: str | Path, message: str = "", *, allow_empty: bool = False) -> dict[str, Any]:
+def _checkpoint_state_fingerprint(project: Path) -> tuple[str | None, str]:
+    """Hash HEAD plus changed-path working-tree bytes, including untracked files."""
+    root = project.resolve()
+    head = _git(project, ["rev-parse", "HEAD"])
+    if head["ok"]:
+        head_value = head["stdout"].strip()
+    elif _git(project, ["symbolic-ref", "--short", "HEAD"])["ok"]:
+        # A freshly initialized repository has a valid branch but no first commit.
+        head_value = "UNBORN"
+    else:
+        return None, "Could not read the current Git HEAD or unborn branch."
+    rows = _porcelain(project)
+    if any(_is_internal_state_path(row.get("path", "")) or _is_internal_state_path(row.get("original", "")) for row in rows):
+        return None, "Tracked .neuroforge runtime state is protected and cannot be included in a Git checkpoint."
+    paths: set[str] = set()
+    for row in rows:
+        if row.get("path"):
+            paths.add(row["path"])
+        if row.get("original"):
+            paths.add(row["original"])
+    state: list[dict[str, str]] = []
+    try:
+        for relative in sorted(paths):
+            candidate = root / relative
+            if candidate.is_symlink():
+                parent = candidate.parent.resolve()
+                if root not in parent.parents and parent != root:
+                    return None, f"Changed path escapes the project: {relative}"
+                payload = ("symlink:" + os.readlink(candidate)).encode("utf-8", errors="surrogateescape")
+                mode = "symlink"
+            elif candidate.exists():
+                resolved = candidate.resolve()
+                if root not in resolved.parents:
+                    return None, f"Changed path escapes the project: {relative}"
+                if candidate.is_file():
+                    digest = hashlib.sha256()
+                    with candidate.open("rb") as handle:
+                        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    payload = digest.digest()
+                    mode = str(stat.S_IMODE(candidate.stat().st_mode))
+                elif (candidate / ".git").exists():
+                    sub_head = _git(candidate, ["rev-parse", "HEAD"])
+                    if not sub_head["ok"]:
+                        return None, f"Could not fingerprint nested repository: {relative}"
+                    payload = sub_head["stdout"].strip().encode("ascii", errors="replace")
+                    mode = "submodule"
+                else:
+                    payload = b"directory"
+                    mode = "directory"
+            else:
+                payload = b"deleted"
+                mode = "deleted"
+            state.append({"path": relative, "mode": mode, "sha256": hashlib.sha256(payload).hexdigest()})
+    except OSError as exc:
+        return None, f"Could not fingerprint changed files: {type(exc).__name__}"
+    material = json.dumps(
+        {"head": head_value, "files": state},
+        sort_keys=True, ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(material).hexdigest(), ""
+
+
+def create_checkpoint(
+    project: str | Path,
+    message: str = "",
+    *,
+    allow_empty: bool = False,
+    approval_id: str = "",
+) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     st = status(project)
     if not st.get("is_repo"):
@@ -199,10 +285,50 @@ def create_checkpoint(project: str | Path, message: str = "", *, allow_empty: bo
         return {"ok": False, "error": "Git identity is not configured (user.name/user.email). NeuroForge will not invent an identity; configure it for this repository first.", "identity": ident}
     if not st.get("dirty") and not allow_empty:
         return {"ok": False, "error": "Nothing to checkpoint; the working tree is clean.", "status": st}
-    add = _git(project, ["add", "-A"])
+
+    final_message = (message or "").strip() or "chore: checkpoint before NeuroForge changes"
+    state_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if not state_fingerprint:
+        return {"ok": False, "error": fingerprint_error or "Could not fingerprint the checkpoint state."}
+    decision = trust.evaluate(
+        project,
+        actor="ai_agent",
+        tool="git.local",
+        action=f"create local checkpoint: {final_message}; state={state_fingerprint}; allow_empty={bool(allow_empty)}",
+        path=".git/index",
+        approval_id=approval_id,
+    )
+    if not decision.get("allowed"):
+        return {
+            "ok": False,
+            "requires_approval": decision.get("decision") == "require_approval",
+            "error": "Checkpoint was blocked by NeuroForge Trust; an exact, unexpired, single-use approval token is required.",
+            "request_id": decision.get("request_id"),
+            "message": final_message,
+            "state_fingerprint": state_fingerprint,
+            "trust_decision": decision,
+        }
+
+    # Re-check after consuming approval and before staging to narrow the race window.
+    current_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if current_fingerprint != state_fingerprint:
+        return {
+            "ok": False,
+            "error": fingerprint_error or "Working-tree state changed after approval; no commit was created. Request a fresh approval.",
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+        }
+    add = _git(project, ["add", "-A", "--", ".", ":(exclude).neuroforge", ":(exclude).neuroforge/**"])
     if not add["ok"]:
         return {"ok": False, "error": "git add failed: " + add["stderr"].strip()[:300]}
-    final_message = (message or "").strip() or f"chore: checkpoint before NeuroForge changes ({now()})"
+    staged_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if staged_fingerprint != state_fingerprint:
+        return {
+            "ok": False,
+            "error": fingerprint_error or "Working-tree state changed while staging; no commit was created. Review the index and request a fresh approval.",
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+        }
     commit = _git(project, ["commit", "-m", final_message], timeout=60)
     if not commit["ok"] and not allow_empty:
         return {"ok": False, "error": "git commit failed: " + (commit["stderr"] or commit["stdout"]).strip()[:400]}
@@ -220,11 +346,19 @@ def create_checkpoint(project: str | Path, message: str = "", *, allow_empty: bo
         "files_checkpointed": len(st.get("changes") or []),
         "author": ident.get("effective"),
         "pushed": False,
-        "note": "Checkpoint is a local commit using the repository's existing identity; nothing was pushed.",
+        "trust_decision": decision,
+        "note": "Checkpoint is a local commit using the repository's existing identity and an exact single-use Trust approval; nothing was pushed.",
     }
 
 
-def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup: bool = True) -> dict[str, Any]:
+def restore(
+    project: str | Path,
+    ref: str,
+    *,
+    confirm: bool = False,
+    keep_backup: bool = True,
+    approval_id: str = "",
+) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     if not str(ref or "").strip():
         return {"ok": False, "error": "A commit ref (sha, HEAD~1, branch or tag) is required to restore."}
@@ -233,6 +367,8 @@ def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup
         return {"ok": False, "error": "Not a Git repository."}
     if st.get("operations_in_progress"):
         return {"ok": False, "error": "A Git operation is in progress; finish or abort it before restoring.", "operations_in_progress": st["operations_in_progress"]}
+    if any(_is_internal_state_path(row.get("path", "")) or _is_internal_state_path(row.get("original", "")) for row in _porcelain(project)):
+        return {"ok": False, "error": "Restore is blocked because NeuroForge runtime state is tracked by Git; protect it outside the repository before restoring."}
     resolved = _git(project, ["rev-parse", "--verify", f"{ref}^{{commit}}"])
     if not resolved["ok"]:
         return {"ok": False, "error": f"Unknown commit ref: {ref}"}
@@ -242,6 +378,9 @@ def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup
     diff_stat = _git(project, ["diff", "--stat", target_sha, "--"]).get("stdout", "").strip()
     commits_between = _git(project, ["rev-list", "--count", f"{target_sha}..HEAD"]).get("stdout", "0").strip()
     untracked = st.get("untracked") or []
+    state_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if not state_fingerprint:
+        return {"ok": False, "error": fingerprint_error or "Could not fingerprint the restore state."}
     preview = {
         "target": target_sha[:12],
         "current_head": st.get("head"),
@@ -250,18 +389,53 @@ def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup
         "dirty_files": len(st.get("changes") or []),
         "untracked_files": len(untracked),
         "diff_stat": diff_stat[:2000],
+        "state_fingerprint": state_fingerprint,
     }
+
+    # A boolean confirm flag is not authorization. Trust binds a one-time owner
+    # approval to this exact project, target commit, dirty working-tree snapshot and reset.
+    decision = trust.evaluate(
+        project,
+        actor="ai_agent",
+        tool="git.local",
+        action=f"restore local working tree: state={state_fingerprint}; keep_backup={bool(keep_backup)}",
+        path=".git",
+        command=f"git reset --hard {target_sha}",
+        approval_id=approval_id if confirm else "",
+    )
     if not confirm:
         return {
             "ok": False,
             "requires_confirmation": True,
-            "error": "Restore is destructive (git reset --hard) and requires explicit --confirm / approved action.",
+            "requires_approval": decision.get("decision") == "require_approval",
+            "error": "Restore is destructive (git reset --hard); review the preview, approve the Trust request, then retry with --confirm and the returned approval token.",
             "preview": preview,
-            "note": "No files were changed. Re-run with confirmation after reviewing the preview.",
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+        }
+    if not decision.get("allowed"):
+        return {
+            "ok": False,
+            "requires_confirmation": True,
+            "requires_approval": decision.get("decision") == "require_approval",
+            "error": "Restore was blocked by NeuroForge Trust; an exact, unexpired, single-use owner approval token is required.",
+            "preview": preview,
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+        }
+
+    current_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if current_fingerprint != state_fingerprint:
+        return {
+            "ok": False,
+            "error": fingerprint_error or "Working-tree state changed after approval; restore was not performed. Request a fresh approval.",
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+            "preview": preview,
         }
     backup_sha = ""
     if keep_backup and st.get("dirty"):
-        stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}"], timeout=60)
+        stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}", "--", ".", ":(exclude).neuroforge", ":(exclude).neuroforge/**"], timeout=60)
         if not stash["ok"]:
             return {"ok": False, "error": "Could not create the safety stash of uncommitted work; refusing destructive restore: " + stash["stderr"].strip()[:300], "preview": preview}
         backup_sha = _git(project, ["rev-parse", "stash@{0}"])["stdout"].strip()
@@ -278,7 +452,8 @@ def restore(project: str | Path, ref: str, *, confirm: bool = False, keep_backup
         "safety_backup": bool(backup_sha),
         "preview": preview,
         "pushed": False,
-        "note": "Local-only restore performed with explicit confirmation; remote history was not touched."
+        "trust_decision": decision,
+        "note": "Local-only restore performed with an exact single-use Trust approval and explicit confirmation; remote history was not touched."
         + (f" Uncommitted work is preserved in stash {backup_sha}." if backup_sha else ""),
     }
 

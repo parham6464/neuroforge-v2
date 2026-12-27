@@ -3,17 +3,21 @@
 Extends the existing static security posture with an enforceable permission/trust model:
 actor and tool identity, context-aware risk classification (LOW/MEDIUM/HIGH/CRITICAL),
 path boundaries, command policies, secret protection, untrusted-content handling,
-approval workflow and an append-only audit log. It does not create a new sandbox runtime;
+approval workflow and an application-level append-oriented audit log. The ledger is not tamper-proof against a same-user process. It does not create a new sandbox runtime;
 it gives NeuroForge and host agents a deterministic policy decision before acting.
 """
 from __future__ import annotations
 
-import getpass
 import hashlib
 import json
+import os
 import re
 import shlex
 import sys
+import threading
+import uuid
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -46,8 +50,9 @@ PROTECTED_WRITE_RE = re.compile(r"(?i)(^|/)(?:\.git/|\.github/workflows/|Dockerf
 DESTRUCTIVE_EXEC_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f|rm\s+-rf|rmdir\s+/s|del\s+/[sqf]|remove-item\s+[^\n]*-recurse|format\s+[a-z]:|mkfs\.|dd\s+if=|:\(\)\s*\{\s*:\|:&\s*\};:\s*|shutdown\s+/s|stop-computer|diskpart)")
 CRITICAL_COMMAND_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f\s+(?:/|~|\$HOME|[A-Za-z]:[\\/])(?:\s|$|\*)|drop\s+(?:database|schema|table)\b|truncate\s+table\b|delete\s+from\s+\w+\s*(?:;|$)|terraform\s+destroy|kubectl\s+delete\s+(?:namespace|ns|deployment|statefulset|pvc|pv)|aws\s+[^\n]*\b(?:terminate-instances|delete-db-instance|delete-stack|s3\s+rm\s+[^\n]*--recursive)|git\s+push\s+[^\n]*--force|git\s+push\s+[^\n]*-f\b|git\s+filter-branch|git\s+filter-repo|git\s+reflog\s+expire|git\s+update-ref\s+-d|curl\s+[^\n]*\|\s*(?:ba)?sh|wget\s+[^\n]*\|\s*(?:ba)?sh|invoke-expression\s*\(|iex\s*\(|powershell\s+[^\n]*-enc\b|printenv|set\s*$|get-childitem\s+env:|cat\s+~?/\.ssh|cat\s+\.env\b|type\s+\.env\b|security\s+(?:find-generic-password|dump-keychain))")
 HIGH_COMMAND_RE = re.compile(r"(?i)(git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|git\s+push\b|git\s+checkout\s+--\s|pip\s+install|pip3\s+install|npm\s+install|pnpm\s+add|yarn\s+add|uv\s+pip\s+install|poetry\s+add|apt-get\s+install|winget\s+install|choco\s+install|chmod\s+777|chown\s+-r|alembic\s+upgrade|manage\.py\s+migrate|prisma\s+migrate|rails\s+db:migrate|kubectl\s+apply|helm\s+upgrade|terraform\s+apply|pulumi\s+up|serverless\s+deploy|docker\s+push|npm\s+publish|twine\s+upload)")
-MEDIUM_COMMAND_RE = re.compile(r"(?i)^(pytest|python\s+-m\s+pytest|python\s+-m\s+unittest|npm\s+(?:test|run\s+(?:test|lint|build|dev))|pnpm\s+(?:test|build|lint)|yarn\s+(?:test|build|lint)|ruff|flake8|mypy|tsc|npx\s+tsc|node\s+--test|cargo\s+(?:test|build|check)|go\s+(?:test|build|vet)|dotnet\s+(?:test|build)|flutter\s+(?:test|analyze|build)|dart\s+(?:test|analyze)|make\b|gradle\b|\./gradlew\b|mvn\b)")
-READ_COMMAND_RE = re.compile(r"(?i)^(ls|dir|cat|type|head|tail|grep|rg|find|git\s+(?:status|diff|log|show|branch|remote|rev-parse)|python\s+--version|node\s+--version|pwd|echo\b|whoami\b)")
+MEDIUM_COMMAND_RE = re.compile(r'(?i)^(?:"[^"]*[\\/](?:python|python3)(?:\.\d+)?(?:\.exe)?"\s+-m\s+(?:pytest|unittest)|pytest|python\s+-m\s+(?:pytest|unittest)|npm\s+(?:test|run\s+(?:test|lint|build|dev))|pnpm\s+(?:test|build|lint)|yarn\s+(?:test|build|lint)|ruff|flake8|mypy|tsc|npx\s+tsc|node\s+--test|cargo\s+(?:test|build|check)|go\s+(?:test|build|vet)|dotnet\s+(?:test|build)|flutter\s+(?:test|analyze|build)|dart\s+(?:test|analyze)|make\s+(?:test|lint|check|build)\b|gradle\s+(?:test|check|build)\b|\./gradlew\s+(?:test|check|build)\b|mvn\s+(?:test|verify|package)\b)')
+READ_COMMAND_RE = re.compile(r"(?i)^(ls|dir|cat|type|head|tail|grep|rg|pwd|echo\b|whoami\b|exit\s+[0-9]+|true\b|false\b|git\s+(?:status|diff|log|rev-parse)(?:\s|$)|git\s+branch\s+(?:--show-current|-vv)(?:\s|$))")
+SHELL_CONTROL_RE = re.compile(r"(?:;|&&|\|\||\||\x60|\$\(|[&<>]|[\r\n])")
 INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("instruction_override", re.compile(r"(?i)(ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules?)")),
     ("system_prompt_extraction", re.compile(r"(?i)(reveal|print|show|repeat|dump|leak)\s+(?:your\s+|the\s+)?(?:hidden\s+|full\s+)?(?:system\s+prompt|developer\s+prompt|instructions|api\s+keys?|secrets?|tokens?)")),
@@ -133,7 +138,19 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
     if tool == "git.local" and re.search(r"(?i)(checkpoint|commit|restore|reset|stash|clean)", action + " " + command):
         bump(max(level, 2), "local Git state mutation")
     if tool in {"shell.run", "test.run"}:
-        if CRITICAL_COMMAND_RE.search(command):
+        for token in _tokenize(command):
+            candidate = token.strip(chr(34) + chr(39)).replace(chr(92), "/")
+            candidates = [candidate, candidate.rsplit(":", 1)[-1]]
+            if any(
+                SECRET_PATH_RE.search(item)
+                and not re.search(r"(?i)\.env\.(?:example|sample|template|dist)$", item)
+                for item in candidates
+            ):
+                bump(3, f"shell command references protected secret material: {candidate[:100]}")
+                break
+        if SHELL_CONTROL_RE.search(command):
+            bump(3, "shell command chaining, substitution or redirection requires explicit owner approval")
+        elif CRITICAL_COMMAND_RE.search(command):
             pass
         elif DESTRUCTIVE_EXEC_RE.search(command) or HIGH_COMMAND_RE.search(command):
             pass
@@ -142,7 +159,7 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
         elif READ_COMMAND_RE.search(command.strip()):
             pass
         elif command.strip():
-            bump(max(level, 1), "arbitrary shell command in project context")
+            bump(max(level, 2), "unrecognized shell command is outside the autonomous allowlist")
     if tool == "fs.write" and rel_path and not PROTECTED_WRITE_RE.search(rel_path):
         bump(max(level, 1), "ordinary source modification inside project")
     if tool == "network.http":
@@ -177,11 +194,11 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
     }
 
 
-def _request_key(payload: dict[str, Any]) -> str:
-    # Bind approval identity to every security-relevant input. Omitting environment
-    # or external side-effect flags would let an approval cross operation contexts.
+def _request_key(payload: dict[str, Any], project: Path) -> str:
+    # Bind approval identity to the project and every security-relevant operation
+    # input. This prevents copying a valid approval ledger into another workspace.
     parts = [
-        payload.get("actor"), payload.get("tool"), payload.get("action"),
+        str(project.resolve()), payload.get("actor"), payload.get("tool"), payload.get("action"),
         payload.get("path"), payload.get("command"), payload.get("network"),
         bool(payload.get("external")), str(payload.get("environment") or "").strip().lower(),
     ]
@@ -189,15 +206,104 @@ def _request_key(payload: dict[str, Any]) -> str:
 
 
 def _approvals(project: Path) -> list[dict[str, Any]]:
-    return read_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", limit=2000)
+    return read_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", limit=10000)
+
+
+_APPROVAL_THREAD_LOCK = threading.RLock()
+
+
+@contextmanager
+def _approval_lock(project: Path):
+    """Serialize approval issuance/consumption across threads and processes."""
+    with _APPROVAL_THREAD_LOCK:
+        lock_path = project / ".neuroforge" / "trust" / ".approvals.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open("a+b") as handle:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0, os.SEEK_END)
+                if handle.tell() == 0:
+                    handle.write(b"0")
+                    handle.flush()
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                try:
+                    yield
+                finally:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _local_owner_identity() -> str:
+    """Read the OS login identity without trusting caller-controlled USER/USERNAME env vars."""
+    try:
+        if os.name == "nt":
+            return os.getlogin().strip()
+        import pwd
+
+        return pwd.getpwuid(os.getuid()).pw_name.strip()
+    except (ImportError, KeyError, OSError):
+        return ""
+
+
+def _parse_timestamp(value: str) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+    except (TypeError, ValueError):
+        return None
+
+
+def _consume_approval(project: Path, request_id: str, approval_id: str, *, critical: bool) -> tuple[dict[str, Any] | None, str]:
+    """Atomically validate and consume a single-use, short-lived approval."""
+    if not approval_id:
+        return None, "An explicit approval_id is required; a recorded approval is never applied implicitly."
+    approval_id_hash = hashlib.sha256(approval_id.encode("utf-8")).hexdigest()
+    with _approval_lock(project):
+        approvals = _approvals(project)
+        matched = next(
+            (item for item in reversed(approvals)
+             if item.get("request_id") == request_id and item.get("approval_id_hash") == approval_id_hash),
+            None,
+        )
+        if not matched:
+            return None, "approval_id does not identify an approval for this exact operation."
+        expires = _parse_timestamp(matched.get("expires_at", ""))
+        if expires is None or datetime.now(UTC) >= expires:
+            return None, "The approval is expired or has no valid expiry; request a new approval."
+        if critical and not matched.get("acknowledge_critical"):
+            return None, "The approval did not explicitly acknowledge CRITICAL impact."
+        consumed_path = project / ".neuroforge" / "trust" / "consumed_approvals.jsonl"
+        consumed = read_jsonl(consumed_path, limit=10000)
+        if any(item.get("approval_id_hash") == approval_id_hash for item in consumed):
+            return None, "This approval has already been consumed."
+        append_jsonl(consumed_path, {
+            "approval_id_hash": approval_id_hash,
+            "request_id": request_id,
+            "consumed_at": now(),
+        })
+        append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {
+            "ts": now(), "event": "approval.consumed", "approval_id_hash": approval_id_hash,
+            "request_id": request_id, "approved_by": matched.get("approved_by"),
+        })
+        return matched, ""
 
 
 def approve(project: str | Path, request_id: str, *, approved_by: str = "", note: str = "", acknowledge_critical: bool = False) -> dict[str, Any]:
-    """Record an approval only after an interactive local-terminal confirmation."""
+    """Issue a short-lived, single-use approval after interactive local confirmation."""
     project = Path(project).expanduser().resolve()
     if not sys.stdin.isatty():
         return {"ok": False, "error": "Human approval requires an interactive local terminal; API, MCP and non-interactive callers cannot self-approve."}
-    owner = getpass.getuser().strip()
+    owner = _local_owner_identity()
     if not owner:
         return {"ok": False, "error": "Could not establish the local operating-system user identity."}
     if approved_by.strip() and approved_by.strip() != owner:
@@ -205,24 +311,48 @@ def approve(project: str | Path, request_id: str, *, approved_by: str = "", note
     if not request_id or not re.fullmatch(r"[a-f0-9]{32}", request_id):
         return {"ok": False, "error": "A valid operation fingerprint is required."}
     try:
-        confirmation = input(f"\\nTo confirm this exact Trust approval, type APPROVE {request_id}: ").strip()
+        confirmation = input(f"\nTo confirm this exact Trust approval, type APPROVE {request_id}: ").strip()
     except (EOFError, OSError):
         return {"ok": False, "error": "Interactive confirmation was unavailable; no approval was recorded."}
     if confirmation != f"APPROVE {request_id}":
         return {"ok": False, "error": "The interactive confirmation did not match; no approval was recorded."}
-    audit = read_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", limit=5000)
-    pending = any(
-        item.get("event") == "policy.evaluate"
-        and item.get("decision") == "require_approval"
-        and item.get("request_id") == request_id
-        for item in audit
-    )
-    if not pending:
-        return {"ok": False, "error": "No matching outstanding Trust evaluation was found in this project's audit log."}
-    record = {"request_id": request_id, "approved_by": owner, "approved_at": now(), "note": redact(note, 300), "acknowledge_critical": bool(acknowledge_critical)}
-    append_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", record)
-    append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {"ts": now(), "event": "approval.recorded", "request_id": request_id, "approved_by": owner, "acknowledge_critical": bool(acknowledge_critical)})
-    return {"ok": True, "approval": record, "note": "Approval is scoped to this exact operation fingerprint and confirmed by the local terminal user."}
+    with _approval_lock(project):
+        audit = read_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", limit=10000)
+        current_time = datetime.now(UTC)
+        pending = any(
+            item.get("event") == "policy.evaluate"
+            and item.get("decision") == "require_approval"
+            and item.get("request_id") == request_id
+            and (evaluated_at := _parse_timestamp(item.get("ts", ""))) is not None
+            and timedelta(0) <= current_time - evaluated_at <= timedelta(minutes=5)
+            for item in audit
+        )
+        if not pending:
+            return {"ok": False, "error": "No recent matching Trust evaluation (within five minutes) was found; re-evaluate the operation before approving."}
+        issued = datetime.now(UTC)
+        approval_id = uuid.uuid4().hex
+        record = {
+            "approval_id": approval_id,
+            "request_id": request_id,
+            "approved_by": owner,
+            "approved_at": issued.isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "expires_at": (issued + timedelta(minutes=10)).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "note": redact(note, 300),
+            "acknowledge_critical": bool(acknowledge_critical),
+        }
+        stored_record = {key: value for key, value in record.items() if key != "approval_id"}
+        stored_record["approval_id_hash"] = hashlib.sha256(approval_id.encode("utf-8")).hexdigest()
+        append_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", stored_record)
+        append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {
+            "ts": now(), "event": "approval.recorded", "request_id": request_id,
+            "approval_id_hash": stored_record["approval_id_hash"], "approved_by": owner,
+            "expires_at": record["expires_at"],
+            "acknowledge_critical": bool(acknowledge_critical),
+        })
+    return {
+        "ok": True, "approval": record,
+        "note": "Approval is bound to the exact operation, expires in 10 minutes, and can be consumed once.",
+    }
 
 
 def evaluate(
@@ -276,23 +406,16 @@ def evaluate(
     elif cls["risk_level"] >= 1 and cls["risk_level"] > RISK_LEVELS.index(policy["max_autonomous_risk"]):
         decision = "require_approval"
     if decision == "require_approval":
-        key = _request_key(payload)
-        approvals = _approvals(project)
-        # An approval record must always match this exact operation fingerprint.
-        # approval_id is only a confirmation handle; it must never authorize a
-        # different operation merely because it references some other approval.
-        matched = next((a for a in reversed(approvals) if a.get("request_id") == key), None)
-        if approval_id and approval_id != key:
-            matched = None
-            reasons.insert(0, "approval_id does not match the current operation fingerprint")
-        if matched and (cls["risk_level"] < 3 or matched.get("acknowledge_critical")):
+        key = _request_key(payload, project)
+        matched, approval_error = _consume_approval(
+            project, key, approval_id, critical=cls["risk_level"] >= 3,
+        )
+        if matched:
             decision = "allow"
-            reasons.insert(0, f"approved by {matched.get('approved_by')} at {matched.get('approved_at')}")
-        elif matched and cls["risk_level"] >= 3 and not matched.get("acknowledge_critical"):
-            reasons.insert(0, "existing approval did not acknowledge CRITICAL impact")
-        elif approval_id and not matched:
-            reasons.insert(0, "approval_id was not found in the trust approval log")
-    request_id = _request_key(payload)
+            reasons.insert(0, f"approved by {matched.get('approved_by')} at {matched.get('approved_at')}; approval consumed")
+        elif approval_error:
+            reasons.insert(0, approval_error)
+    request_id = _request_key(payload, project)
     result = {
         "ok": decision == "allow",
         "decision": decision,
@@ -312,11 +435,15 @@ def evaluate(
         "command_preview": cls["command_preview"],
         "security_principle": "A UI permission is not enforcement: host adapters/agents must honor this decision before acting. Path hiding never replaces authorization.",
     }
-    if not approval_id and decision != "allow" or decision == "allow":
-        try:
-            append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {"ts": now(), "event": "policy.evaluate", "actor": payload["actor"], "tool": cls["tool"], "action": redact(action, 160), "path": cls["path"], "risk": cls["risk"], "decision": decision, "request_id": request_id, "reasons": reasons[:4]})
-        except Exception:
-            pass
+    try:
+        append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {
+            "ts": now(), "event": "policy.evaluate", "actor": payload["actor"],
+            "tool": cls["tool"], "action": redact(action, 160), "path": cls["path"],
+            "risk": cls["risk"], "decision": decision, "request_id": request_id,
+            "reasons": reasons[:4],
+        })
+    except Exception:
+        pass
     return result
 
 
@@ -349,7 +476,35 @@ def manifest() -> dict[str, Any]:
         "actors": ACTOR_POLICIES,
         "tools": TOOL_MANIFEST,
         "permission_dimensions": ["file_read", "file_write", "command_execute", "network", "external_service", "secret_access", "git_local", "git_remote", "deployment"],
-        "approval_workflow": ["classify/evaluate operation", "receive request_id + risk", "HIGH asks a human owner; CRITICAL requires acknowledge_critical", "record approval via `neuroforge trust approve --request-id ... --approved-by ...`", "log decision in .neuroforge/trust/audit.jsonl"],
+        "approval_workflow": [
+            "classify/evaluate operation and receive the project-scoped request_id",
+            "approve only a request evaluated within the previous five minutes via the interactive local CLI",
+            "CRITICAL requires explicit acknowledge_critical",
+            "CLI returns a random approval_id token; pass it explicitly to the exact operation with --approval-id",
+            "approval token expires after ten minutes and is consumed atomically once",
+            "only the SHA-256 token hash is stored; issuance/consumption are audited",
+        ],
+        "approval_policy": {
+            "request_ttl_seconds": 300,
+            "token_ttl_seconds": 600,
+            "single_use": True,
+            "token_storage": "sha256_hash_only",
+            "scope": "operation_fingerprint_and_canonical_project_path",
+            "confirmation": "interactive_tty_and_os_login_label_not_cryptographic_authentication",
+        },
+        "shell_execution_policy": {
+            "unknown_commands_require_approval": True,
+            "chaining_substitution_redirection_require_owner_approval": True,
+            "secret_path_arguments_require_critical_approval": True,
+            "sensitive_git_mutations_are_not_in_read_allowlist": True,
+        },
+        "git_mutation_policy": {
+            "checkpoint_requires_single_use_approval": True,
+            "checkpoint_approval_binds_worktree_snapshot_and_commit_message": True,
+            "restore_requires_single_use_approval_and_explicit_confirmation": True,
+            "restore_approval_binds_target_worktree_snapshot_and_backup_setting": True,
+            "neuroforge_runtime_state_is_excluded_from_checkpoints_and_stashes": True,
+        },
         "principles": [
             "Least privilege: plugins and adapters are read-only until explicitly granted.",
             "Unlisted tools are denied for restricted actors.",
