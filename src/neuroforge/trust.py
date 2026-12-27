@@ -241,11 +241,12 @@ def _consume_approval(project: Path, request_id: str, approval_id: str, *, criti
     """Atomically validate and consume a single-use, short-lived approval."""
     if not approval_id:
         return None, "An explicit approval_id is required; a recorded approval is never applied implicitly."
+    approval_id_hash = hashlib.sha256(approval_id.encode("utf-8")).hexdigest()
     with _approval_lock(project):
         approvals = _approvals(project)
         matched = next(
             (item for item in reversed(approvals)
-             if item.get("request_id") == request_id and item.get("approval_id") == approval_id),
+             if item.get("request_id") == request_id and item.get("approval_id_hash") == approval_id_hash),
             None,
         )
         if not matched:
@@ -257,15 +258,15 @@ def _consume_approval(project: Path, request_id: str, approval_id: str, *, criti
             return None, "The approval did not explicitly acknowledge CRITICAL impact."
         consumed_path = project / ".neuroforge" / "trust" / "consumed_approvals.jsonl"
         consumed = read_jsonl(consumed_path, limit=10000)
-        if any(item.get("approval_id") == approval_id for item in consumed):
+        if any(item.get("approval_id_hash") == approval_id_hash for item in consumed):
             return None, "This approval has already been consumed."
         append_jsonl(consumed_path, {
-            "approval_id": approval_id,
+            "approval_id_hash": approval_id_hash,
             "request_id": request_id,
             "consumed_at": now(),
         })
         append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {
-            "ts": now(), "event": "approval.consumed", "approval_id": approval_id,
+            "ts": now(), "event": "approval.consumed", "approval_id_hash": approval_id_hash,
             "request_id": request_id, "approved_by": matched.get("approved_by"),
         })
         return matched, ""
@@ -310,10 +311,12 @@ def approve(project: str | Path, request_id: str, *, approved_by: str = "", note
             "note": redact(note, 300),
             "acknowledge_critical": bool(acknowledge_critical),
         }
-        append_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", record)
+        stored_record = {key: value for key, value in record.items() if key != "approval_id"}
+        stored_record["approval_id_hash"] = hashlib.sha256(approval_id.encode("utf-8")).hexdigest()
+        append_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", stored_record)
         append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {
             "ts": now(), "event": "approval.recorded", "request_id": request_id,
-            "approval_id": approval_id, "approved_by": owner,
+            "approval_id_hash": stored_record["approval_id_hash"], "approved_by": owner,
             "expires_at": record["expires_at"],
             "acknowledge_critical": bool(acknowledge_critical),
         })
