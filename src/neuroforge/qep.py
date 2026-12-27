@@ -272,6 +272,7 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
 
     planned: list[dict[str, Any]] = []
     dep_errors: list[str] = []
+    invalid_dependency_tasks: set[str] = set()
     for t in normalized:
         raw_deps = t.get("depends_on") or t.get("dependencies") or []
         if isinstance(raw_deps, (str, int)):
@@ -283,16 +284,20 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
                     deps.append(normalized[d - 1]["id"])
                 elif 1 <= d <= len(tasks):
                     dep_errors.append(f"{t['id']}: dependency index {d} points to a skipped/invalid task")
+                    invalid_dependency_tasks.add(t["id"])
                 else:
                     dep_errors.append(f"{t['id']}: dependency index {d} out of range")
+                    invalid_dependency_tasks.add(t["id"])
             else:
                 ds = str(d)
                 if ds in id_set:
                     deps.append(ds)
                 else:
                     dep_errors.append(f"{t['id']}: unknown dependency '{ds}'")
+                    invalid_dependency_tasks.add(t["id"])
         if t["id"] in deps:
             dep_errors.append(f"{t['id']}: task cannot depend on itself")
+            invalid_dependency_tasks.add(t["id"])
         files = sorted({str(f).replace("\\", "/") for f in (t.get("files") or []) if str(f).strip()})
         resources = sorted({str(r) for r in (t.get("resources") or []) if str(r).strip()})
         acceptance = [str(a).strip() for a in (t.get("acceptance") or t.get("acceptance_criteria") or []) if str(a).strip()]
@@ -306,6 +311,10 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
         })
 
     by_id = {t["id"]: t for t in planned}
+    # Invalid or unresolved dependencies are hard blockers, never silently treated as absent.
+    for tid in invalid_dependency_tasks:
+        by_id[tid]["state"] = "BLOCKED"
+        by_id[tid]["blocked_reason"] = "invalid_dependency"
     # --- cycle detection (Kahn) ---
     indeg = {t["id"]: len([d for d in t["depends_on"] if d in by_id]) for t in planned}
     children: dict[str, list[str]] = {t["id"]: [] for t in planned}
@@ -460,6 +469,9 @@ def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | No
     plan = plan_workload(tasks, capacity=capacity)
     if not plan.get("ok"):
         return plan
+    existing = _read_execution(project)
+    if existing and any(t.get("state") != "VERIFIED" for t in existing.get("tasks", {}).values()):
+        return {"ok": False, "domain": "QEP", "error": "active_execution_exists: resume or explicitly resolve the current execution before starting another.", "execution_id": existing.get("execution_id"), "summary": _summary(existing)}
     execution = {
         "schema": "qep-execution/v1", "execution_id": "qep-" + hashlib.sha256((str(project) + now() + str(len(plan["tasks"]))).encode("utf-8")).hexdigest()[:10],
         "created_at": now(), "project": str(project), "request": clip(request, 600), "capacity": plan["capacity"], "paused": plan["paused"],
@@ -523,9 +535,11 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
 
     # --- completion integrity rules ---
     if state == "VERIFIED":
+        if prev not in {"IMPLEMENTED", "VERIFYING", "PARTIALLY_COMPLETED"}:
+            return {"ok": False, "domain": "QEP", "error": "invalid_transition: VERIFIED requires an implemented or verifying task.", "task_id": tid, "state": prev}
         if not evidence_list:
             return {"ok": False, "domain": "QEP", "error": "evidence_required: VERIFIED requires recorded evidence (actual test/check/runtime observation).", "task_id": tid, "state": prev, "rule": "implemented_is_not_verified"}
-        failed_checks = [k for k, v in checks.items() if v is False]
+        failed_checks = [k for k, v in checks.items() if v is not True]
         if failed_checks:
             # verification was attempted and failed → keep the task not verified, record failure evidence
             t["evidence"] = t.get("evidence", []) + [{"type": "verification_failure", "detail": e if isinstance(e, str) else json.dumps(e, ensure_ascii=False), "at": now()} for e in evidence_list]
@@ -536,8 +550,9 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
             t["notes"].append({"at": now(), "note": note or "verification checks failed", "agent": agent})
             _write_execution(project, execution)
             return {"ok": False, "domain": "QEP", "error": "verification_checks_failed: task is NOT verified.", "failed_checks": failed_checks, "task_id": tid, "state": t["state"], "recorded_failure": True}
-        if not checks:
-            return {"ok": False, "domain": "QEP", "error": "checks_required: VERIFIED requires passing acceptance checks (checks map), not just a claim.", "task_id": tid, "state": prev}
+        required_checks = [str(c).strip() for c in (t.get("acceptance_criteria") or []) if str(c).strip()]
+        if not checks or not all(k in checks and checks[k] is True for k in required_checks):
+            return {"ok": False, "domain": "QEP", "error": "checks_required: every acceptance criterion must have an explicitly passing check.", "required_checks": required_checks, "task_id": tid, "state": prev}
         ok_deps, missing = _deps_verified(execution, tid)
         if not ok_deps:
             return {"ok": False, "domain": "QEP", "error": "dependencies_not_verified: downstream work cannot be marked VERIFIED before its dependencies.", "pending_dependencies": missing, "task_id": tid, "state": prev}

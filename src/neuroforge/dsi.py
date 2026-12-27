@@ -137,9 +137,23 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
         if not re.match(r"^(?:https://|git@github\.com:|ssh://)", raw, re.I):
             raise ValueError("Only https://, ssh:// or git@github.com: repository URLs are allowed.")
         base = Path(clone_dir).expanduser().resolve() if clone_dir else Path.cwd().resolve() / ".neuroforge" / "sources"
-        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", raw.rstrip("/").split("/")[-1].removesuffix(".git")) or "source"
-        target = base / slug
+        # Include the normalized full URL in the cache identity: repositories with
+        # the same basename must never share a clone directory.
+        normalized_source = raw.strip().rstrip("/")
+        if normalized_source.lower().endswith(".git"):
+            normalized_source = normalized_source[:-4]
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", normalized_source.split("/")[-1]) or "source"
+        identity = hashlib.sha256(normalized_source.lower().encode("utf-8")).hexdigest()[:12]
+        target = base / f"{slug}-{identity}"
         if target.exists():
+            remote = subprocess.run(
+                ["git", "-C", str(target), "remote", "get-url", "origin"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+            )
+            actual = (remote.stdout or "").strip().rstrip("/")
+            expected = raw.rstrip("/")
+            if actual.lower().removesuffix(".git") != expected.lower().removesuffix(".git"):
+                return {"ok": False, "status": "source_identity_mismatch", "source": raw, "path": str(target), "error": "Cached clone origin does not match the requested source; refusing to reuse it."}
             return {"ok": True, "kind": "git", "source": raw, "path": str(target), "cloned": False, "reused": True}
         base.mkdir(parents=True, exist_ok=True)
         completed = subprocess.run(
