@@ -63,7 +63,7 @@ def _safe_map_path(base: Path, raw_path: str) -> Path | None:
     if not raw:
         return None
     windows_path = PureWindowsPath(raw)
-    if Path(raw).is_absolute() or windows_path.is_absolute() or windows_path.drive:
+    if raw.startswith("/") or Path(raw).is_absolute() or windows_path.is_absolute() or windows_path.drive:
         return None
     normalized = raw.replace("\\", "/")
     relative = PurePosixPath(normalized)
