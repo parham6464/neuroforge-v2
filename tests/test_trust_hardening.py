@@ -171,6 +171,19 @@ def test_trust_shell_allowlist_fails_closed_for_arbitrary_and_compound_commands(
     assert chained["decision"] == "require_approval"
     assert chained["risk"] == "CRITICAL"
 
+    for command in (
+        "cat .env.production",
+        "git show HEAD:.env.production",
+        "find . -exec cat .env \\;",
+        "git remote -v",
+        "git branch -D main",
+    ):
+        blocked = trust.evaluate(
+            tmp_path, actor="ai_agent", tool="shell.run",
+            action="inspect repository", command=command,
+        )
+        assert blocked["decision"] == "require_approval", command
+
 
 def test_verify_rejects_mixed_public_and_private_dns_answers(monkeypatch) -> None:
     monkeypatch.setattr(
