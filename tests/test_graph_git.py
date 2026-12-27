@@ -192,6 +192,10 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     assert stale_approval["ok"] is False and stale_approval["requires_approval"] is True
     assert stale_approval["request_id"] != preview["request_id"]
     approval_id = _approve_restore(monkeypatch, project, stale_approval["request_id"])
+    no_backup = gitops.restore(
+        project, first_sha, confirm=True, keep_backup=False, approval_id=approval_id,
+    )
+    assert no_backup["ok"] is False and no_backup["requires_approval"] is True
     head_before = gitops.status(project)["head"]
     assert head_before == second["sha"]  # nothing changed without confirmation
     assert "VALUE = 3" in (project / "app" / "core.py").read_text(encoding="utf-8")
