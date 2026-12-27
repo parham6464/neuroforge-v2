@@ -413,3 +413,27 @@ def test_planner_and_mcp_expose_new_capabilities_without_breaking_defaults(tmp_p
     assert repro_res["secrets_included"] is False
     peig_res = call_tool("peig", {"action": "audit"}, str(project))
     assert peig_res["domain"] == "PEIG" and peig_res["source_modified"] is False
+
+
+def test_analyzer_and_security_include_ci_workflows_and_env_variants(tmp_path: Path) -> None:
+    from neuroforge.analyzer import iter_project_files
+    from neuroforge.security import _iter_files
+
+    project = tmp_path / "hidden-config"
+    workflow = project / ".github" / "workflows" / "ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text("name: CI\\n", encoding="utf-8")
+    env_file = project / ".env.production"
+    env_file.write_text("API_KEY=\\\"ghp_abcdefghijklmnopqrstuvwxyz1234567890\\\"\\n", encoding="utf-8")
+    analyzed = {p.relative_to(project).as_posix() for p in iter_project_files(project)}
+    secured = {p.relative_to(project).as_posix() for p in _iter_files(project)}
+    assert ".github/workflows/ci.yml" in analyzed
+    assert ".github/workflows/ci.yml" in secured
+    assert ".env.production" in secured
+
+
+def test_mcp_verify_exposes_peig_option(tmp_path: Path) -> None:
+    from neuroforge.mcp import TOOL_SCHEMAS
+
+    props = TOOL_SCHEMAS["verify"]["inputSchema"]["properties"]
+    assert props["peig"]["type"] == "boolean"

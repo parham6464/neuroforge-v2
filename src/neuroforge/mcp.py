@@ -56,7 +56,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "verify": {
         "description": "Run real project checks and evaluate the Quality Gate. Only PASS is complete; evidence is saved under .neuroforge/evidence.",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "test_cmd": {"type": "string"}, "lint_cmd": {"type": "string"}, "url": {"type": "string"}, "label": {"type": "string"}, "auto_discover": {"type": "boolean"}, "pesm_baseline": {"type": "string", "description": "Optional PESM baseline label/path; adds a required scope_audit check."}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "test_cmd": {"type": "string"}, "lint_cmd": {"type": "string"}, "url": {"type": "string"}, "label": {"type": "string"}, "auto_discover": {"type": "boolean"}, "pesm_baseline": {"type": "string", "description": "Optional PESM baseline label/path; adds a required scope_audit check."}, "peig": {"type": "boolean", "description": "Run Product Experience Intelligence readiness audit as part of the Quality Gate."}}},
     },
     "dsi": {
         "description": "Deep Source Intelligence: static evidence-backed source inventory, AST/lexical structure and relationship graphs, architecture reconstruction, full feature catalog/evaluation, target mapping and transfer plan. Never executes source code; remote clone requires explicit allow_clone.",
@@ -243,6 +243,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
             url=args.get("url"),
             auto_discover=bool(args.get("auto_discover")),
             pesm_baseline=args.get("pesm_baseline"),
+            peig=bool(args.get("peig")),
         )
     if name == "dsi":
         project_path = Path(project).expanduser().resolve()

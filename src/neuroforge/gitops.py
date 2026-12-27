@@ -151,6 +151,8 @@ def identity(project: str | Path) -> dict[str, Any]:
             findings.append(f"Configured email {effective_email} differs from last commit author email {last['author_email']}.")
         if effective_name and last.get("author_name") and effective_name.lower() != last["author_name"].lower():
             findings.append(f"Configured name {effective_name} differs from last commit author name {last['author_name']}.")
+        if last.get("author_name") and last.get("committer_name") and last["author_name"].lower() != last["committer_name"].lower():
+            findings.append("Last commit Author name and Committer name differ; keep that distinction intentional and never rewrite history to hide it.")
         if last.get("author_email") and last.get("committer_email") and last["author_email"].lower() != last["committer_email"].lower():
             findings.append("Last commit Author and Committer differ; keep that distinction intentional and never rewrite history to hide it.")
     agent_like = bool(AGENT_IDENTITY_RE.search(f"{effective_name} {effective_email}")) or bool(AGENT_IDENTITY_RE.search(f"{last.get('author_name', '')} {last.get('author_email', '')}"))

@@ -36,13 +36,13 @@ PLACEHOLDER_RE = re.compile(r"^(?:changeme|change_me|example|placeholder|dummy|t
 def _iter_files(project: Path) -> list[Path]:
     out: list[Path] = []
     for root, dirs, files in os.walk(project):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and (not d.startswith(".") or d in {".github", ".gitlab"}))
         for name in sorted(files):
             path = Path(root) / name
             if name in SKIP_NAMES or path.is_symlink():
                 continue
             suffix = path.suffix.lower()
-            if suffix not in CODE_EXTS and name not in {"Dockerfile", "Makefile", ".env"}:
+            if suffix not in CODE_EXTS and name not in {"Dockerfile", "Makefile", ".env"} and not name.startswith(".env."):
                 continue
             try:
                 if path.stat().st_size > 800_000:
@@ -70,7 +70,7 @@ def security_scan(project_path: str | Path) -> dict[str, Any]:
             continue
         files_scanned += 1
         is_code = path.suffix.lower() in CODE_EXTS
-        if not is_code and path.name not in {".env", "Dockerfile"}:
+        if not is_code and path.name not in {".env", "Dockerfile"} and not path.name.startswith(".env."):
             continue
         for lineno, line in enumerate(text.splitlines(), start=1):
             stripped = line.strip()
