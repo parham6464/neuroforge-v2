@@ -1138,7 +1138,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 data = json.loads(args.data) if args.data else {}
                 payload = observability.record_event(project, args.kind, **data)
-                human = f"Recorded event {payload['event']['id']} kind={args.kind}"
+                if payload.get("ok"):
+                    human = f"Recorded event {payload['event']['id']} kind={args.kind}"
+                else:
+                    human = f"Could not record event: {payload.get('error')}"
+                    code = 1
             _emit(payload, as_json, human)
         elif cmd == "trust":
             project = _require_project(args.project)
