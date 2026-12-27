@@ -83,7 +83,7 @@ def test_observability_records_verify_evaluates_from_evidence_and_detects_false_
     assert cli["evaluation"] == "VERIFIED"
 
 
-def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_path: Path) -> None:
+def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_path: Path, monkeypatch) -> None:
     project = make_project(tmp_path / "trust")
     low = trust.classify_operation(project, {"tool": "fs.read", "action": "read", "path": "app/calc.py"})
     assert low["risk"] == "LOW"
@@ -108,16 +108,38 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     assert denied_plugin["decision"] == "deny"
     allowed_plugin_read = trust.evaluate(project, actor="plugin", tool="fs.read", action="read", path="app/calc.py")
     assert allowed_plugin_read["decision"] == "allow"
-    approved = trust.approve(project, decision_high["request_id"], approved_by="Project Owner", note="reviewed migration")
+    import io
+    import sys
+
+    class InteractiveStdin(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr(trust.getpass, "getuser", lambda: "Project Owner")
+    monkeypatch.setattr(trust, "sys", sys)
+    monkeypatch.setattr(sys, "stdin", InteractiveStdin(f"APPROVE {decision_high['request_id']}\\n"))
+    approved = trust.approve(
+        project, decision_high["request_id"], approved_by="Project Owner",
+        confirmation=f"APPROVE {decision_high['request_id']}", note="reviewed migration",
+    )
     assert approved["ok"]
     after = trust.evaluate(project, actor="ai_agent", tool="fs.write", action="write", path="app/auth_permissions.py")
     assert after["decision"] == "allow" and after["risk"] == "HIGH"
+    wrong_handle = trust.evaluate(
+        project, actor="ai_agent", tool="fs.write", action="write",
+        path="app/auth_permissions.py", approval_id="0" * 32,
+    )
+    assert wrong_handle["decision"] == "require_approval"
     # A valid approval for one HIGH-risk operation must not authorize another.
     cross_operation = trust.evaluate(
         project, actor="ai_agent", tool="fs.write", action="write",
         path="app/other_permissions.py", approval_id=decision_high["request_id"],
     )
     assert cross_operation["decision"] == "require_approval"
+    unknown_actor = trust.evaluate(project, actor="unregistered_agent", tool="fs.read", action="read", path="app/calc.py")
+    assert unknown_actor["decision"] == "deny"
+    missing_tool = trust.evaluate(project, actor="ai_agent", action="read", path="app/calc.py")
+    assert missing_tool["decision"] == "deny"
     # Environment and external side-effect context are part of the approval identity.
     external_context = trust.evaluate(
         project, actor="ai_agent", tool="fs.write", action="write",
@@ -126,11 +148,19 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     assert external_context["decision"] == "require_approval"
     crit = trust.evaluate(project, actor="ai_agent", tool="shell.run", action="run", command="git push origin main --force")
     assert crit["decision"] == "require_approval" and crit["risk"] == "CRITICAL"
-    wrong_ack = trust.approve(project, crit["request_id"], approved_by="Project Owner")
+    monkeypatch.setattr(sys, "stdin", InteractiveStdin(f"APPROVE {crit['request_id']}\\n"))
+    wrong_ack = trust.approve(
+        project, crit["request_id"], approved_by="Project Owner",
+        confirmation=f"APPROVE {crit['request_id']}",
+    )
     assert wrong_ack["ok"]
     still = trust.evaluate(project, actor="ai_agent", tool="shell.run", action="run", command="git push origin main --force")
     assert still["decision"] == "require_approval"  # CRITICAL acknowledgement missing
-    ack = trust.approve(project, crit["request_id"], approved_by="Project Owner", acknowledge_critical=True)
+    monkeypatch.setattr(sys, "stdin", InteractiveStdin(f"APPROVE {crit['request_id']}\\n"))
+    ack = trust.approve(
+        project, crit["request_id"], approved_by="Project Owner",
+        confirmation=f"APPROVE {crit['request_id']}", acknowledge_critical=True,
+    )
     assert ack["ok"]
     final = trust.evaluate(project, actor="ai_agent", tool="shell.run", action="run", command="git push origin main --force")
     assert final["decision"] == "allow" and "acknowledg" not in " ".join(final["risk_reasons"]).lower() or final["decision"] == "allow"
