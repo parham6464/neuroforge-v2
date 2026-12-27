@@ -120,7 +120,7 @@ def _iter_files(root: Path, max_files: int | None = None) -> tuple[list[Path], d
     return sorted(found), {"skipped_directories": sorted(set(skipped_dirs)), "skipped_large_files": sorted(skipped_large), "truncated": False, "limit": limit}
 
 
-def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, allow_clone: bool = False, approval_id: str = "") -> dict[str, Any]:
+def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, allow_clone: bool = False, approval_id: str = "", trust_project: str | Path | None = None) -> dict[str, Any]:
     raw = str(source or "").strip()
     if not raw:
         raise ValueError("A local repository path or Git URL is required.")
@@ -139,7 +139,7 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
         from . import trust as trust_policy
 
         decision = trust_policy.evaluate(
-            Path(clone_dir).expanduser().resolve() if clone_dir else Path.cwd().resolve(),
+            Path(trust_project).expanduser().resolve() if trust_project else Path.cwd().resolve(),
             actor="ai_agent", tool="external.api", action="clone remote source repository",
             network=raw, external=True, approval_id=approval_id,
         )
@@ -1437,6 +1437,7 @@ def run_dsi(
     cache_dir: str | Path | None = None,
     allow_clone: bool = False,
     approval_id: str = "",
+    trust_project: str | Path | None = None,
     clone_dir: str | Path | None = None,
     render_svg: bool = False,
     max_files: int | None = None,
@@ -1444,7 +1445,7 @@ def run_dsi(
     mode_norm = str(mode or "full").lower().strip()
     if mode_norm not in DSI_MODES:
         raise ValueError(f"Unsupported DSI mode: {mode}. Expected one of {', '.join(DSI_MODES)}.")
-    acquired = acquire_source(source, clone_dir=clone_dir, allow_clone=allow_clone, approval_id=approval_id)
+    acquired = acquire_source(source, clone_dir=clone_dir, allow_clone=allow_clone, approval_id=approval_id, trust_project=trust_project)
     if not acquired.get("ok"):
         return {"ok": False, "domain": "DSI", "mode": mode_norm, "acquisition": acquired, "limitations": ["Remote source was not cloned; explicit approval is required."]}
     src_path = Path(acquired["path"]).resolve()
