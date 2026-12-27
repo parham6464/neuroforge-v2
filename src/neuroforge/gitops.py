@@ -367,7 +367,13 @@ def restore(
         return {"ok": False, "error": "Not a Git repository."}
     if st.get("operations_in_progress"):
         return {"ok": False, "error": "A Git operation is in progress; finish or abort it before restoring.", "operations_in_progress": st["operations_in_progress"]}
-    if any(_is_internal_state_path(row.get("path", "")) or _is_internal_state_path(row.get("original", "")) for row in _porcelain(project)):
+    tracked_runtime = _git(project, ["ls-files", "--", ".neuroforge"])
+    if not tracked_runtime["ok"]:
+        return {"ok": False, "error": "Could not verify whether NeuroForge runtime state is tracked; refusing destructive restore."}
+    if tracked_runtime["stdout"].strip() or any(
+        _is_internal_state_path(row.get("path", "")) or _is_internal_state_path(row.get("original", ""))
+        for row in _porcelain(project)
+    ):
         return {"ok": False, "error": "Restore is blocked because NeuroForge runtime state is tracked by Git; protect it outside the repository before restoring."}
     resolved = _git(project, ["rev-parse", "--verify", f"{ref}^{{commit}}"])
     if not resolved["ok"]:
