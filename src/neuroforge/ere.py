@@ -471,53 +471,52 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
         if match:
             op = {"op": "DROP_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table and its data"}
         if not op:
-            match = re.search(r"^\s*drop\s+database\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+database\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_DATABASE", "database": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops an entire database and its data"}
         if not op:
-            match = re.search(r"^\s*drop\s+schema\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+schema\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_SCHEMA", "schema": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a schema and may remove all contained objects"}
         if not op:
-            match = re.search(r"^\s*truncate\s+(?:table\s+)?(?:only\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*truncate\s+(?:table\s+)?(?:only\s+)?[`"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "TRUNCATE_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "truncates every row in a table; stored data is lost"}
         if not op:
-            match = re.search(r"drop\s+column\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+drop\s+column\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)", low)
             if match:
-                table_m = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)", low)
-                op = {"op": "DROP_COLUMN", "table": (table_m.group(1) if table_m else ""), "column": match.group(1), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
+                op = {"op": "DROP_COLUMN", "table": match.group(1), "column": match.group(2), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
         if not op:
             match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.]+)\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?([\w]+)", low)
             if match:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes a database constraint and weakens enforced data integrity"}
         if not op:
-            match = re.search(r"^\s*drop\s+index\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+index\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_INDEX", "index": match.group(1), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
         if not op:
-            match = re.search(r"^\s*drop\s+view\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+view\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_VIEW", "view": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a database view that may be consumed by application code"}
         if not op:
-            match = re.search(r"rename\s+column\s+[`\"\[]?([\w]+)[`\"\]]?\s+to\s+[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+rename\s+column\s+[`"\[]?([\w]+)[`"\]]?\s+to\s+[`"\[]?([\w]+)", low)
             if match:
                 op = {"op": "RENAME_COLUMN", "column": match.group(1), "new_column": match.group(2), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a column; legacy code/clients using the old name break"}
         if not op:
-            match = re.search(r"alter\s+(?:table\s+)?(?:[`\"\[]?([\w.]+)[`\"\]]?\s+)?(?:alter\s+)?column\s+[`\"\[]?([\w]+)[`\"\]]?\s+(?:set\s+data\s+)?type\s+([\w()\s,]+)", low)
+            match = re.search(r"^\s*alter\s+(?:table\s+)?(?:[`\"\[]?([\w.]+)[`\"\]]?\s+)?(?:alter\s+)?column\s+[`\"\[]?([\w]+)[`\"\]]?\s+(?:set\s+data\s+)?type\s+([\w()\s,]+)", low)
             if match:
                 op = {"op": "ALTER_COLUMN_TYPE", "table": match.group(1) or "", "column": match.group(2), "new_type": match.group(3).strip()[:80], "line": line, "destructive": False, "risk": "HIGH", "reason": "changes column type; conversions can fail or break old readers"}
         if not op:
-            match = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+rename\s+to\s+[`\"\[]?([\w.]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+rename\s+to\s+[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "RENAME_TABLE", "table": match.group(1), "new_table": match.group(2), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a table; old consumers may break"}
         if not op:
-            match = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?[`\"\[]?([\w]+)[`\"\]]?([^;]*)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?[`\"\[]?([\w]+)[`\"\]]?([^;]*)", low)
             if match:
                 rest = match.group(3)
                 non_null = "not null" in rest and "default" not in rest
                 op = {"op": "ADD_COLUMN", "table": match.group(1), "column": match.group(2), "line": line, "destructive": False, "risk": "HIGH" if non_null else "LOW", "reason": "adds a non-null column without default; existing rows need backfill/default" if non_null else "additive column is Expand-compatible"}
-        if not op and re.search(r"create\s+(?:unique\s+)?index", low):
+        if not op and re.search(r"^\s*create\s+(?:unique\s+)?index", low):
             op = {"op": "CREATE_INDEX", "line": line, "destructive": False, "risk": "MEDIUM", "reason": "index creation can lock writes on large tables; rehearse and plan online/concurrent creation"}
         if not op and re.search(r"^\s*create\s+table", low):
             name_m = re.search(r"create\s+table\s+(?:if\s+not\s+exists\s+)?[`\"\[]?([\w.]+)", low)
