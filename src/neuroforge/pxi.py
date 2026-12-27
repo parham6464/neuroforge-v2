@@ -684,8 +684,7 @@ def _finding(
     evidence_items = evidence or []
     has_concrete_evidence = any(
         item.get("matched") is True
-        or item.get("kind") in {"measurement", "static_baseline"}
-        or (item.get("file") and int(item.get("line") or 0) > 0 and item.get("kind") != "fallback_context")
+        or item.get("kind") in {"source_match", "security_rule_match", "measurement", "static_baseline"}
         for item in evidence_items
     )
     effective_status = status if status in FINDING_STATUSES else "suspected_defect"
@@ -993,7 +992,7 @@ def quality_audit(
                 user_impact="Potential data exposure or code execution risk.",
                 root_cause=str(item.get("rule") or "unsafe pattern"),
                 recommended_action=str(item.get("rule") or "Review and fix the pattern; verify with tests/security scan."),
-                evidence=[{"file": item.get("file"), "line": item.get("line"), "title": item.get("title")}],
+                evidence=[{"kind": "security_rule_match", "matched": True, "file": item.get("file"), "line": item.get("line"), "title": item.get("title")}],
                 status="verified_defect", verification_status="verified_static", category="security",
             )
     if not signals["has_model_validation"] and category != "chat_messaging":
