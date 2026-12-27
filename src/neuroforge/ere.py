@@ -427,11 +427,12 @@ def _discover_migration_files(project: Path, explicit: list[str] | None = None) 
         rel = _rel(root, path).lower()
         if not rel or any(part in SKIP_PARTS for part in Path(rel).parts):
             continue
-        if path.suffix.lower() == ".py" and re.search(r"(^|/)migrations/.+\\.py$", rel) and path.name != "__init__.py":
+        if path.suffix.lower() == ".py" and re.search(r"(^|/)migrations/.+\.py$", rel) and path.name != "__init__.py":
             found.append(path)
         elif path.suffix.lower() == ".sql" and (re.search(r"(^|/)(migrations?|db/migrate|sql)/", rel) or re.search(r"(migrate|migration|schema|alter|drop|create_table)", path.name.lower())):
             found.append(path)
     return sorted(set(found))
+
 
 def analyze_schema(project_path: str | Path, *, migration_files: list[str] | None = None, backup_verified: bool = False, scanned: dict[str, Any] | None = None) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
