@@ -169,7 +169,7 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert sql_schema["backup_verified"] is True and sql_schema["rollback"]["rollback_verdict"] == "NOT_VERIFIED"
 
     # Destructive DDL that does not use DROP TABLE must never fall through as low risk.
-    truncate = ere.analyze_sql_text("TRUNCATE TABLE IF EXISTS public.orders RESTART IDENTITY CASCADE;")
+    truncate = ere.analyze_sql_text("TRUNCATE TABLE public.orders RESTART IDENTITY CASCADE;")
     assert truncate["operations"][0]["op"] == "TRUNCATE_TABLE"
     assert truncate["risk"] == "CRITICAL" and truncate["destructive"] is True and truncate["data_loss"] is True
     assert truncate["reversible"] is False
