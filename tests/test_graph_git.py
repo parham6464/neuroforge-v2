@@ -276,3 +276,25 @@ def test_git_checkpoint_approval_is_bound_to_worktree_content(tmp_path: Path, mo
     assert replay["request_id"] != request["request_id"]
     assert gitops.status(project)["head"] in {"", None}
     assert gitops.status(project)["dirty"] is True
+
+
+def test_git_restore_refuses_even_clean_tracked_neuroforge_state(tmp_path: Path) -> None:
+    project = make_repo_project(tmp_path / "tracked-runtime", git_repo=True)
+    (project / "README.md").write_text("# Baseline\n", encoding="utf-8")
+    assert gitops._git(project, ["add", "README.md"])["ok"]
+    assert gitops._git(project, ["commit", "-m", "baseline"])["ok"]
+    baseline = gitops._git(project, ["rev-parse", "HEAD"])["stdout"].strip()
+
+    runtime = project / ".neuroforge" / "state.json"
+    runtime.parent.mkdir(parents=True, exist_ok=True)
+    runtime.write_text('{"runtime": true}\n', encoding="utf-8")
+    assert gitops._git(project, ["add", "-f", ".neuroforge/state.json"])["ok"]
+    assert gitops._git(project, ["commit", "-m", "track runtime state"])["ok"]
+    head_before = gitops._git(project, ["rev-parse", "HEAD"])["stdout"].strip()
+    (project / "README.md").write_text("# Dirty\n", encoding="utf-8")
+
+    result = gitops.restore(project, baseline, confirm=True)
+    assert result["ok"] is False
+    assert "runtime state is tracked" in result["error"]
+    assert gitops._git(project, ["rev-parse", "HEAD"])["stdout"].strip() == head_before
+    assert runtime.exists()
