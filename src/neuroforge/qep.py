@@ -275,7 +275,7 @@ def _file_matches_scope(path: str, scope: str) -> bool:
     if any(char in pattern for char in "*?["):
         return fnmatch.fnmatchcase(candidate, pattern)
     base = pattern.rstrip("/")
-    if pattern.endswith("/") or not PurePosixPath(base).suffix:
+    if pattern.endswith("/"):
         return candidate == base or candidate.startswith(base + "/")
     return candidate == base
 
@@ -1045,6 +1045,25 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
     outputs = [dict(o) for o in (outputs or []) if isinstance(o, dict)]
+    for output in outputs:
+        raw_files = output.get("changed_files")
+        if raw_files is None:
+            raw_files = []
+        elif isinstance(raw_files, (str, Path)):
+            raw_files = [raw_files]
+        elif not isinstance(raw_files, (list, tuple, set)):
+            output["_qep_changed_file_errors"] = ["changed_files_must_be_a_list_of_relative_paths"]
+            raw_files = []
+        normalized_files: list[str] = []
+        file_errors = list(output.get("_qep_changed_file_errors") or [])
+        for raw_file in raw_files:
+            normalized_file, file_error = _normalize_relative_file_path(raw_file)
+            if file_error:
+                file_errors.append(f"{raw_file!r}:{file_error}")
+            elif normalized_file:
+                normalized_files.append(normalized_file)
+        output["_qep_changed_files"] = sorted(set(normalized_files))
+        output["_qep_changed_file_errors"] = file_errors
     rejected: list[dict[str, Any]] = []
     integrated: list[str] = []
     accepted_task_ids: list[str] = []
@@ -1066,12 +1085,19 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     # file conflict detection across different tasks/agents in this batch
     file_owners: dict[str, list[dict[str, str]]] = {}
     for o in outputs:
-        for f in (o.get("changed_files") or []):
-            fn = str(f).replace("\\", "/")
-            file_owners.setdefault(fn, []).append({"task_id": str(o.get("task_id") or ""), "agent": str(o.get("agent") or "unknown")})
-    for fn, owners in file_owners.items():
+        for fn in o["_qep_changed_files"]:
+            file_owners.setdefault(fn.casefold(), []).append({
+                "file": fn,
+                "task_id": str(o.get("task_id") or ""),
+                "agent": str(o.get("agent") or "unknown"),
+            })
+    for owners in file_owners.values():
         if len(owners) > 1 and len({x["task_id"] for x in owners}) > 1:
-            conflicts.append({"file": fn, "owners": owners, "reason": "concurrent edits to the same file by different tasks/agents — integration must resolve; tasks cannot both be auto-verified"})
+            conflicts.append({
+                "file": owners[0]["file"],
+                "owners": owners,
+                "reason": "concurrent edits to the same file by different tasks/agents — integration must resolve; tasks cannot both be auto-verified",
+            })
 
     for o in outputs:
         tid = str(o.get("task_id") or "").strip()
@@ -1094,7 +1120,27 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         if raw_checks is not None and not isinstance(raw_checks, dict):
             reasons.append("acceptance_checks_must_be_boolean_map")
         failed = [k for k, v in checks.items() if v is not True]
-        files = [str(f).replace("\\", "/") for f in (o.get("changed_files") or []) if str(f).strip()]
+        files = list(o["_qep_changed_files"])
+        for file_error in o["_qep_changed_file_errors"]:
+            reasons.append("invalid_changed_file:" + file_error)
+        if execution is not None and tid in execution["tasks"]:
+            raw_scope = execution["tasks"][tid].get("files") or []
+            if isinstance(raw_scope, (str, Path)):
+                raw_scope = [raw_scope]
+            elif not isinstance(raw_scope, (list, tuple, set)):
+                reasons.append("task_file_scope_must_be_a_list_of_relative_paths")
+                raw_scope = []
+            normalized_scope: list[str] = []
+            for raw_scope_path in raw_scope:
+                normalized_scope_path, scope_error = _normalize_relative_file_path(raw_scope_path, allow_directory=True)
+                if scope_error:
+                    reasons.append(f"invalid_task_file_scope:{raw_scope_path!r}:{scope_error}")
+                elif normalized_scope_path:
+                    normalized_scope.append(normalized_scope_path)
+            if normalized_scope:
+                outside_scope = [fn for fn in files if not any(_file_matches_scope(fn, scope) for scope in normalized_scope)]
+                if outside_scope:
+                    reasons.append("changed_files_outside_declared_scope:" + ",".join(outside_scope))
         if claimed in {"VERIFIED", "IMPLEMENTED"} and execution is not None and tid in execution["tasks"]:
             ok_deps, missing = _deps_verified(execution, tid)
             if not ok_deps:
@@ -1115,7 +1161,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         if reasons:
             rejected.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "reasons": reasons})
         else:
-            accepted_outputs.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "evidence": ev, "checks": checks, "notes": str(o.get("notes") or "")})
+            accepted_outputs.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "evidence": ev, "checks": checks, "notes": str(o.get("notes") or ""), "changed_files": files})
             if claimed == "VERIFIED":
                 verification_pending.append(tid)
                 warnings.append({"task_id": tid, "agent": agent, "warning": "agent_reported_verified_requires_independent_verification", "reported_checks": checks})
@@ -1150,6 +1196,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                     "state": target_state,
                     "reported_state": reported_state,
                     "verification_pending": reported_state == "VERIFIED",
+                    "changed_files": a["changed_files"],
                 })
                 execution = _read_execution(project) or execution
             else:
@@ -1178,7 +1225,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         "review_scope": "structural_agent_report_review_only",
         "checks_executed": False,
         "evidence_provenance": "agent_reported_not_independently_executed",
-        "integration_checklist": ["Inspect actual diffs, not only agent summaries.", "Re-run tests for combined integration (not only per-agent tests).", "Resolve conflicting edits and duplicated work before marking VERIFIED.", "Check task acceptance criteria and evidence.", "Delegation never transfers quality responsibility: rejected claims stay unverified."],
+        "integration_checklist": ["Inspect actual diffs, not only agent summaries.", "Re-run tests for combined integration (not only per-agent tests).", "Resolve conflicting edits and duplicated work before marking VERIFIED.", "Check task acceptance criteria, declared file scope and evidence.", "Delegation never transfers quality responsibility: rejected claims stay unverified."],
     }
 
 
