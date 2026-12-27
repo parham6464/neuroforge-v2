@@ -616,3 +616,70 @@ def test_qep_handoff_blocks_paths_outside_project_and_symlink_escapes(tmp_path: 
     resumed = qep.resume_from_handoff(project)
     assert set(resumed["changed_files_since_handoff"]) == unsafe
     assert set(resumed["missing_files_since_handoff"]) == unsafe
+
+
+def test_qep_agent_review_rejects_non_true_checks_and_unapplied_tasks(tmp_path: Path) -> None:
+    proj = tmp_path / "review-check-integrity"
+    proj.mkdir()
+    qep.start_execution(
+        proj,
+        [
+            {"id": "A", "title": "Upstream task", "files": ["a.py"]},
+            {"id": "B", "title": "Dependent task", "files": ["b.py"], "depends_on": ["A"]},
+        ],
+        capacity=2,
+    )
+
+    preview = qep.review_agent_outputs(
+        proj,
+        [{
+            "task_id": "A",
+            "agent": "agent-preview",
+            "claimed_state": "VERIFIED",
+            "changed_files": ["a.py"],
+            "evidence": ["pytest reported failures"],
+            "checks": {"tests": "failed"},
+        }],
+        apply=False,
+    )
+    assert preview["review_passed"] is False
+    assert preview["integrated"] == []
+    assert any("verification_checks_failed" in reason for item in preview["rejected"] for reason in item["reasons"])
+    assert qep.execution_status(proj)["tasks"]["A"]["state"] == "NOT_STARTED"
+
+    dependent = qep.review_agent_outputs(
+        proj,
+        [{
+            "task_id": "B",
+            "agent": "agent-implementation",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["b.py"],
+            "evidence": ["implementation written"],
+            "checks": {},
+        }],
+        apply=True,
+    )
+    assert dependent["review_passed"] is False
+    assert dependent["integrated"] == []
+    assert dependent["applied"] == []
+    assert any("dependencies_not_verified" in reason for item in dependent["rejected"] for reason in item["reasons"])
+    assert qep.execution_status(proj)["tasks"]["B"]["state"] == "NOT_STARTED"
+
+def test_qep_agent_review_without_execution_cannot_claim_integration(tmp_path: Path) -> None:
+    proj = tmp_path / "review-without-execution"
+    proj.mkdir()
+    result = qep.review_agent_outputs(
+        proj,
+        [{
+            "task_id": "A",
+            "agent": "agent-without-plan",
+            "claimed_state": "VERIFIED",
+            "changed_files": ["a.py"],
+            "evidence": ["pytest: 1 passed"],
+            "checks": {"tests": True},
+        }],
+        apply=False,
+    )
+    assert result["review_passed"] is False
+    assert result["integrated"] == []
+    assert result["rejected"][0]["reasons"] == ["no_active_execution"]
