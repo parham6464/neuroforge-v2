@@ -1084,6 +1084,7 @@ def delegation_contract(task: str, *, agent: str = "", role: str = "", scope_fil
 def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, apply: bool = True) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
+    reviewed_execution_id = execution.get("execution_id") if execution else None
     outputs = [dict(o) for o in (outputs or []) if isinstance(o, dict)]
     for output in outputs:
         raw_files = output.get("changed_files")
@@ -1231,7 +1232,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
             # Agent-supplied check booleans are assertions, not executed results.
             # Preserve the evidence as implementation context, but never persist
             # those booleans as passing verification checks.
-            res = update_task(project, tid, target_state, evidence=a["evidence"], checks=None, note=note_text, agent=a["agent"], expected_execution_id=execution.get("execution_id"))
+            res = update_task(project, tid, target_state, evidence=a["evidence"], checks=None, note=note_text, agent=a["agent"], expected_execution_id=reviewed_execution_id)
             if res.get("ok"):
                 applied.append({
                     "task_id": tid,
