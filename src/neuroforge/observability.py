@@ -172,17 +172,48 @@ def detect_patterns(project: str | Path) -> dict[str, Any]:
         fails = sum(1 for i in items if i.get("outcome") == "failed")
         if fails >= 3 and not any(i.get("outcome") == "success" for i in items):
             patterns.append({"kind": "excessive_retries", "subject": task, "count": fails, "severity": "medium", "evidence": f"task '{task}' failed {fails} attempts without success"})
-    latest_eval = evaluate(project)
-    latest_verified = bool(latest_eval.get("verified"))
+    event_positions = {str(event.get("id") or ""): index for index, event in enumerate(events)}
+    passed_evidence: dict[str, dict[str, Any]] = {}
+    for event in verifies:
+        data = event.get("data") or {}
+        if data.get("gate") != "PASS" or data.get("status") != "PASS":
+            continue
+        event_id = str(event.get("id") or "")
+        if event_id:
+            passed_evidence[event_id] = event
+        evidence_file = str(data.get("evidence_file") or "")
+        if evidence_file:
+            passed_evidence[evidence_file] = event
     false_claims: list[dict[str, Any]] = []
     claims_without_evidence = 0
-    for e in claims:
-        d = e.get("data") or {}
-        if d.get("claimed_verified") and not d.get("evidence_refs"):
+    claims_with_unmatched_evidence = 0
+    for event in claims:
+        data = event.get("data") or {}
+        if not data.get("claimed_verified"):
+            continue
+        refs = [str(ref).strip() for ref in data.get("evidence_refs") or [] if str(ref).strip()]
+        reason = ""
+        if not refs:
             claims_without_evidence += 1
-            false_claims.append({"event": e.get("id"), "task": d.get("task"), "claim": redact(str(d.get("claim") or ""), 160), "reason": "claimed verified without evidence references"})
-        elif d.get("claimed_verified") and not latest_verified:
-            false_claims.append({"event": e.get("id"), "task": d.get("task"), "claim": redact(str(d.get("claim") or ""), 160), "reason": f"claimed verified but latest evaluation is {latest_eval.get('evaluation')}"})
+            reason = "claimed verified without evidence references"
+        else:
+            matched = [passed_evidence[ref] for ref in refs if ref in passed_evidence]
+            claim_position = event_positions.get(str(event.get("id") or ""), -1)
+            prior_matches = [
+                item for item in matched
+                if event_positions.get(str(item.get("id") or ""), len(events)) < claim_position
+            ]
+            if not prior_matches:
+                claims_with_unmatched_evidence += 1
+                reason = (
+                    "evidence references do not match a prior recorded PASS verification event"
+                    if not matched else "referenced PASS verification evidence was recorded after the claim"
+                )
+        if reason:
+            false_claims.append({
+                "event": event.get("id"), "task": data.get("task"),
+                "claim": redact(str(data.get("claim") or ""), 160), "reason": reason,
+            })
     for item in false_claims:
         patterns.append({"kind": "false_completion_claim", "subject": item["task"], "count": 1, "severity": "high", "evidence": item["reason"], "claim_event": item["event"]})
     scope_failures = 0
@@ -195,7 +226,7 @@ def detect_patterns(project: str | Path) -> dict[str, Any]:
     incomplete = sum(1 for e in verifies if (e.get("data") or {}).get("gate") == "INCOMPLETE")
     if incomplete >= 2:
         patterns.append({"kind": "incomplete_verification", "subject": "verify", "count": incomplete, "severity": "medium", "evidence": f"{incomplete} verify runs ended INCOMPLETE (required checks missing/skipped)"})
-    return {"ok": True, "domain": "Observability", "events": len(events), "verify_runs": len(verifies), "attempts": len(attempts), "claims": len(claims), "claims_without_evidence": claims_without_evidence, "pattern_count": len(patterns), "patterns": patterns, "note": "Patterns are deterministic counts over recorded events; absence of a pattern is not proof of good practice."}
+    return {"ok": True, "domain": "Observability", "events": len(events), "verify_runs": len(verifies), "attempts": len(attempts), "claims": len(claims), "claims_without_evidence": claims_without_evidence, "claims_with_unmatched_evidence": claims_with_unmatched_evidence, "pattern_count": len(patterns), "patterns": patterns, "note": "Claims marked verified are checked against an earlier recorded PASS verify event ID or exact evidence-file reference. This establishes provenance, not semantic coverage; absence of a pattern is not proof of good practice."}
 
 
 def replay(project: str | Path, run_id: str | None = None) -> dict[str, Any]:

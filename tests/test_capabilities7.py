@@ -66,6 +66,16 @@ def test_observability_records_verify_evaluates_from_evidence_and_detects_false_
     assert passed["status"] == "PASS"
     verified = observability.evaluate(project)
     assert verified["evaluation"] == "VERIFIED" and verified["verified"] is True
+    supported = observability.record_claim(project, "task-supported", "The tested workflow passes", evidence_refs=[passed["evidence_file"]], verified=True)
+    forged = observability.record_claim(project, "task-forged", "A payment workflow is verified", evidence_refs=["/tmp/unrelated.json"], verified=True)
+    failed_ref = observability.record_claim(project, "task-failed-ref", "The failed workflow is verified", evidence_refs=[failed["evidence_file"]], verified=True)
+    assert supported["ok"] and forged["ok"] and failed_ref["ok"]
+    claim_patterns = observability.detect_patterns(project)
+    false_by_task = {item["subject"]: item for item in claim_patterns["patterns"] if item["kind"] == "false_completion_claim"}
+    assert "task-supported" not in false_by_task
+    assert "task-forged" in false_by_task and "PASS verification event" in false_by_task["task-forged"]["evidence"]
+    assert "task-failed-ref" in false_by_task
+    assert claim_patterns["claims_with_unmatched_evidence"] == 2
     # Old false claim is still flagged until retracted: verification of one run does not rewrite history.
     assert observability.detect_patterns(project)["claims_without_evidence"] == 1
 
