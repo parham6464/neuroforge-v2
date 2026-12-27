@@ -585,11 +585,12 @@ def test_qep_handoff_blocks_paths_outside_project_and_symlink_escapes(tmp_path: 
     inside = project / "safe.txt"
     inside.write_text("safe project file", encoding="utf-8")
 
+    outside_rel = str(outside).replace("\\", "/")
     created = qep.create_handoff(project, files_touched=["safe.txt", "../outside-secret.txt", str(outside)])
     tracked = created["handoff"]["files_tracked"]
     assert tracked["safe.txt"]["exists"] is True
     assert tracked["../outside-secret.txt"] == {"exists": False, "blocked": "outside_project"}
-    assert tracked[str(outside)] == {"exists": False, "blocked": "outside_project"}
+    assert tracked[outside_rel] == {"exists": False, "blocked": "outside_project"}
 
     link = project / "outside-link.txt"
     symlink_available = True
@@ -603,10 +604,10 @@ def test_qep_handoff_blocks_paths_outside_project_and_symlink_escapes(tmp_path: 
 
     handoff_path = project / ".neuroforge" / "qep" / "handoff.json"
     handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
-    unsafe = {"../outside-secret.txt", str(outside)}
+    unsafe = {"../outside-secret.txt", outside_rel}
     handoff["files_tracked"] = {
         "../outside-secret.txt": {"exists": True, "sha256": "forged"},
-        str(outside): {"exists": True, "sha256": "forged"},
+        outside_rel: {"exists": True, "sha256": "forged"},
     }
     if symlink_available:
         handoff["files_tracked"]["outside-link.txt"] = {"exists": True, "sha256": "forged"}
