@@ -111,6 +111,12 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     import io
     import sys
 
+    noninteractive_approval = trust.approve(
+        project, decision_high["request_id"], approved_by="Project Owner",
+    )
+    assert noninteractive_approval["ok"] is False
+    assert "interactive local terminal" in noninteractive_approval["error"]
+
     class InteractiveStdin(io.StringIO):
         def isatty(self) -> bool:
             return True
