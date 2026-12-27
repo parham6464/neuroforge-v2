@@ -136,6 +136,21 @@ def test_security_findings_block_quality_gate(tmp_path: Path) -> None:
     assert any(c["name"] == "static_security_scan" and c["status"] == "failed" for c in verified["checks"])
 
 
+def test_verify_blocks_secret_exposing_commands_before_execution(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "verify-trust")
+    (project / ".env").write_text("API_KEY=do-not-copy\\n", encoding="utf-8")
+
+    result = json_cli([
+        "verify", "--project", str(project), "--label", "trust-block",
+        "--test-cmd", "cat .env > leaked.txt", "--json",
+    ], expect=2)
+
+    assert result["status"] == "INCOMPLETE"
+    assert result["commands"]["tests"]["status"] == "blocked"
+    assert result["commands"]["tests"]["trust_decision"]["decision"] == "require_approval"
+    assert not (project / "leaked.txt").exists()
+
+
 def test_quality_gate_pass_fail_incomplete_and_evidence(tmp_path: Path) -> None:
     proj = make_project(tmp_path / "proj")
     json_cli(["init", "--project", str(proj), "--json"])
