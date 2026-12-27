@@ -567,7 +567,7 @@ def test_verify_evidence_files_do_not_collide_for_repeated_labels(tmp_path: Path
 def test_observability_replay_uses_ledger_order_when_timestamps_match(tmp_path: Path, monkeypatch) -> None:
     project = make_project(tmp_path / "obs-replay-order")
     monkeypatch.setattr(observability, "now", lambda: "2026-12-27T17:00:00+00:00")
-    anchor = observability.record_event(project, "verify.result", label="anchor", status="PASS", gate="PASS")
+    anchor = observability.record_verify(project, {"label": "anchor", "status": "PASS", "gate": {"status": "PASS"}})
     later = observability.record_event(project, "note", message="recorded after anchor in same second")
 
     replayed = observability.replay(project, anchor["event"]["id"])
