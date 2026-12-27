@@ -7,11 +7,11 @@ import os
 import re
 import shutil
 import subprocess
-from urllib.parse import urlsplit
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import IDENTITY, __version__
 from .analyzer import CODE_EXTS, LANG_BY_EXT, SKIP_DIRS, scan_project
