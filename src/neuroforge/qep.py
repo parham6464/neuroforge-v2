@@ -462,7 +462,18 @@ def _read_execution(project: Path) -> dict[str, Any] | None:
 
 
 def _write_execution(project: Path, execution: dict[str, Any]) -> None:
-    write_json(_qep_dir(project) / "execution.json", execution)
+    # Replace the ledger atomically so a process crash cannot leave truncated JSON.
+    ledger = _qep_dir(project) / "execution.json"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    temporary = ledger.with_name(f".{ledger.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(execution, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        temporary.replace(ledger)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | None = 2, request: str = "") -> dict[str, Any]:
@@ -543,6 +554,14 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
         return {"ok": False, "domain": "QEP", "error": f"invalid_state: {state}", "allowed_states": COMPLETION_STATES}
     t = execution["tasks"][tid]
     prev = t["state"]
+    if prev == "VERIFIED" and state != "VERIFIED":
+        return {
+            "ok": False,
+            "domain": "QEP",
+            "error": "invalid_transition: VERIFIED is terminal in this execution; start a new execution for changed work so dependent verification cannot become stale.",
+            "task_id": tid,
+            "state": prev,
+        }
     if isinstance(evidence, str):
         evidence_list: list[Any] = [evidence] if evidence.strip() else []
     else:
