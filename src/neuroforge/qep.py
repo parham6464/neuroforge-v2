@@ -958,7 +958,7 @@ def _create_handoff_unlocked(project: str | Path, *, objective: str = "", decisi
 
 def create_handoff(project: str | Path, *, objective: str = "", decisions: list[Any] | None = None, discoveries: list[Any] | None = None, open_questions: list[Any] | None = None, blockers: list[Any] | None = None, evidence: list[Any] | None = None, files_touched: list[str] | None = None) -> dict[str, Any]:
     project_path = Path(project).expanduser().resolve()
-    with _execution_lock(project_path):
+    with _EXECUTION_THREAD_LOCK, _execution_lock(project_path):
         return _create_handoff_unlocked(
             project_path, objective=objective, decisions=decisions, discoveries=discoveries,
             open_questions=open_questions, blockers=blockers, evidence=evidence, files_touched=files_touched,
@@ -1041,7 +1041,7 @@ def _resume_from_handoff_unlocked(project: str | Path) -> dict[str, Any]:
 
 def resume_from_handoff(project: str | Path) -> dict[str, Any]:
     project_path = Path(project).expanduser().resolve()
-    with _execution_lock(project_path):
+    with _EXECUTION_THREAD_LOCK, _execution_lock(project_path):
         return _resume_from_handoff_unlocked(project_path)
 
 
