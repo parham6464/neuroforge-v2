@@ -51,7 +51,7 @@ DESTRUCTIVE_EXEC_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f|rm\s+-rf|rmdir\s+/s
 CRITICAL_COMMAND_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f\s+(?:/|~|\$HOME|[A-Za-z]:[\\/])(?:\s|$|\*)|drop\s+(?:database|schema|table)\b|truncate\s+table\b|delete\s+from\s+\w+\s*(?:;|$)|terraform\s+destroy|kubectl\s+delete\s+(?:namespace|ns|deployment|statefulset|pvc|pv)|aws\s+[^\n]*\b(?:terminate-instances|delete-db-instance|delete-stack|s3\s+rm\s+[^\n]*--recursive)|git\s+push\s+[^\n]*--force|git\s+push\s+[^\n]*-f\b|git\s+filter-branch|git\s+filter-repo|git\s+reflog\s+expire|git\s+update-ref\s+-d|curl\s+[^\n]*\|\s*(?:ba)?sh|wget\s+[^\n]*\|\s*(?:ba)?sh|invoke-expression\s*\(|iex\s*\(|powershell\s+[^\n]*-enc\b|printenv|set\s*$|get-childitem\s+env:|cat\s+~?/\.ssh|cat\s+\.env\b|type\s+\.env\b|security\s+(?:find-generic-password|dump-keychain))")
 HIGH_COMMAND_RE = re.compile(r"(?i)(git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|git\s+push\b|git\s+checkout\s+--\s|pip\s+install|pip3\s+install|npm\s+install|pnpm\s+add|yarn\s+add|uv\s+pip\s+install|poetry\s+add|apt-get\s+install|winget\s+install|choco\s+install|chmod\s+777|chown\s+-r|alembic\s+upgrade|manage\.py\s+migrate|prisma\s+migrate|rails\s+db:migrate|kubectl\s+apply|helm\s+upgrade|terraform\s+apply|pulumi\s+up|serverless\s+deploy|docker\s+push|npm\s+publish|twine\s+upload)")
 MEDIUM_COMMAND_RE = re.compile(r'(?i)^(?:"[^"]*[\\/](?:python|python3)(?:\.\d+)?(?:\.exe)?"\s+-m\s+(?:pytest|unittest)|pytest|python\s+-m\s+(?:pytest|unittest)|npm\s+(?:test|run\s+(?:test|lint|build|dev))|pnpm\s+(?:test|build|lint)|yarn\s+(?:test|build|lint)|ruff|flake8|mypy|tsc|npx\s+tsc|node\s+--test|cargo\s+(?:test|build|check)|go\s+(?:test|build|vet)|dotnet\s+(?:test|build)|flutter\s+(?:test|analyze|build)|dart\s+(?:test|analyze)|make\s+(?:test|lint|check|build)\b|gradle\s+(?:test|check|build)\b|\./gradlew\s+(?:test|check|build)\b|mvn\s+(?:test|verify|package)\b)')
-READ_COMMAND_RE = re.compile(r"(?i)^(ls|dir|cat|type|head|tail|grep|rg|pwd|echo\b|whoami\b|exit\s+[0-9]+|true\b|false\b|git\s+(?:status|diff|log|show|rev-parse)(?:\s|$)|git\s+branch\s+(?:--show-current|-vv)(?:\s|$)|git\s+remote\s+(?:-v|get-url\s+\S+)(?:\s|$))")
+READ_COMMAND_RE = re.compile(r"(?i)^(ls|dir|cat|type|head|tail|grep|rg|pwd|echo\b|whoami\b|exit\s+[0-9]+|true\b|false\b|git\s+(?:status|diff|log|rev-parse)(?:\s|$)|git\s+branch\s+(?:--show-current|-vv)(?:\s|$))")
 SHELL_CONTROL_RE = re.compile(r"(?:;|&&|\|\||\||\x60|\$\(|[&<>]|[\r\n])")
 INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("instruction_override", re.compile(r"(?i)(ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules?)")),
@@ -140,7 +140,12 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
     if tool in {"shell.run", "test.run"}:
         for token in _tokenize(command):
             candidate = token.strip(chr(34) + chr(39)).replace(chr(92), "/")
-            if SECRET_PATH_RE.search(candidate) and not re.search(r"(?i)\.env\.(?:example|sample|template|dist)$", candidate):
+            candidates = [candidate, candidate.rsplit(":", 1)[-1]]
+            if any(
+                SECRET_PATH_RE.search(item)
+                and not re.search(r"(?i)\.env\.(?:example|sample|template|dist)$", item)
+                for item in candidates
+            ):
                 bump(3, f"shell command references protected secret material: {candidate[:100]}")
                 break
         if SHELL_CONTROL_RE.search(command):
