@@ -302,6 +302,7 @@ def test_dsi_multilanguage_large_repo_security_and_clone_boundary(tmp_path: Path
         "https://github.com/example/demo.git",
         clone_dir=str(tmp_path / "clones"),
         allow_clone=True,
+        trust_project=tmp_path,
     )
     assert needs_trust["ok"] is False and needs_trust["status"] == "approval_required"
     assert needs_trust["request_id"] and needs_trust["trust_decision"]["risk"] == "HIGH"
