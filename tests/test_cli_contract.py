@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from conftest import SRC, run_cli
+from neuroforge.mcp import handle_message
 
 
 def json_cli(args: list[str], *, cwd: Path | None = None, expect: int = 0) -> dict:
@@ -241,3 +242,41 @@ def test_mcp_protocol_and_tool_calls(tmp_path: Path) -> None:
     assert json.loads(by_id[5]["result"]["content"][0]["text"])["ok"] is True
     search = json.loads(by_id[6]["result"]["content"][0]["text"])
     assert search["count"] == 1 and "Use thin runtime" in search["items"][0]["title"]
+
+
+
+def test_mcp_invalid_jsonrpc_inputs_return_protocol_errors_without_crashing(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "mcp-invalid")
+
+    for invalid in (None, [], "not-an-object", 42):
+        response = handle_message(invalid, str(project))
+        assert response is not None and response["error"]["code"] == -32600
+
+    bad_version = handle_message({"jsonrpc": "1.0", "id": 1, "method": "ping"}, str(project))
+    assert bad_version is not None and bad_version["error"]["code"] == -32600
+
+    bad_method = handle_message({"jsonrpc": "2.0", "id": 2, "method": 7}, str(project))
+    assert bad_method is not None and bad_method["error"]["code"] == -32600
+
+    bad_params = handle_message({"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": []}, str(project))
+    assert bad_params is not None and bad_params["error"]["code"] == -32602
+
+    bad_arguments = handle_message(
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "analyze", "arguments": []}},
+        str(project),
+    )
+    assert bad_arguments is not None and bad_arguments["error"]["code"] == -32602
+
+    payload = json.dumps([]) + "\\n" + json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"}) + "\\n"
+    env = {**os.environ, "PYTHONPATH": str(SRC), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    completed = subprocess.run(
+        [sys.executable, "-m", "neuroforge", "mcp", "--project", str(project)],
+        input=payload.encode("utf-8"),
+        capture_output=True,
+        env=env,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr.decode("utf-8", "replace")
+    responses = [json.loads(line) for line in completed.stdout.decode("utf-8").splitlines() if line.strip()]
+    assert responses[0]["error"]["code"] == -32600
+    assert responses[1]["id"] == 9 and responses[1]["result"] == {}
