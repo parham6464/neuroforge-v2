@@ -187,7 +187,7 @@ def _append_jsonl_process_lock(path: Path):
 
             lock.seek(0, os.SEEK_END)
             if lock.tell() == 0:
-                lock.write(b"\\0")
+                lock.write(b"\0")
                 lock.flush()
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
@@ -210,8 +210,8 @@ def append_jsonl(path: Path, record: dict[str, Any]) -> None:
     """Append one complete JSONL record, serialized across threads and processes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with _APPEND_JSONL_THREAD_LOCK, _append_jsonl_process_lock(path):
-        with path.open("a", encoding="utf-8", newline="\\n") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+        with path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
             handle.flush()
 
 
