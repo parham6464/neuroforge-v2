@@ -6,6 +6,7 @@ import json
 import os
 import re
 import threading
+import uuid
 from collections.abc import Iterable
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -154,10 +155,20 @@ def fingerprint(project: Path, rels: Iterable[str] | None = None) -> tuple[str, 
 
 
 def write_json(path: Path, data: Any) -> str:
+    """Atomically replace a JSON document while serializing writers across processes."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with _APPEND_JSONL_THREAD_LOCK, _append_jsonl_process_lock(path):
+            temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            temporary.replace(path)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
     return str(path)
-
 
 def read_json(path: Path, default: Any = None) -> Any:
     try:
