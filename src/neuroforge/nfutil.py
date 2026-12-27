@@ -6,8 +6,8 @@ import json
 import os
 import re
 import threading
-from contextlib import contextmanager
 from collections.abc import Iterable
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
