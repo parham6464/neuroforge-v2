@@ -21,5 +21,5 @@ Strengthens `security.py` and operations with an enforceable, deterministic trus
 
 ## Integration & boundaries
 - `trust manifest|posture|audit-log --json`; MCP tool `trust`; planner `advanced_capabilities.trust_boundary`.
-- Git `restore` is classified HIGH and requires a project-scoped, single-use Trust approval token plus explicit confirmation; MCP cannot self-approve. History rewrite/force push remains CRITICAL.
+- Git `checkpoint` and `restore` are HIGH-risk local mutations and require a project-scoped, single-use Trust approval token; restore additionally requires explicit confirmation. MCP cannot self-approve. History rewrite/force push remains CRITICAL.
 - Hiding a UI permission is not enforcement: host agents/adapters must call `trust evaluate` (or honor the same policy) before acting. Backend authorization remains mandatory; no claim of OS-level sandboxing is made.
