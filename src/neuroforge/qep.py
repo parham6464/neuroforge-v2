@@ -297,7 +297,7 @@ def _file_matches_scope(path: str, scope: str) -> bool:
         return fnmatch.fnmatchcase(path, scope)
     base = scope.rstrip("/")
     if scope.endswith("/"):
-        return path == base or path.startswith(base + "/")
+        return path.startswith(base + "/")
     return path == base
 
 
