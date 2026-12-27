@@ -8,7 +8,6 @@ it gives NeuroForge and host agents a deterministic policy decision before actin
 """
 from __future__ import annotations
 
-import getpass
 import hashlib
 import json
 import os
@@ -239,6 +238,18 @@ def _approval_lock(project: Path):
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+def _local_owner_identity() -> str:
+    """Read the OS login identity without trusting caller-controlled USER/USERNAME env vars."""
+    try:
+        if os.name == "nt":
+            return os.getlogin().strip()
+        import pwd
+
+        return pwd.getpwuid(os.getuid()).pw_name.strip()
+    except (ImportError, KeyError, OSError):
+        return ""
+
+
 def _parse_timestamp(value: str) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -287,7 +298,7 @@ def approve(project: str | Path, request_id: str, *, approved_by: str = "", note
     project = Path(project).expanduser().resolve()
     if not sys.stdin.isatty():
         return {"ok": False, "error": "Human approval requires an interactive local terminal; API, MCP and non-interactive callers cannot self-approve."}
-    owner = getpass.getuser().strip()
+    owner = _local_owner_identity()
     if not owner:
         return {"ok": False, "error": "Could not establish the local operating-system user identity."}
     if approved_by.strip() and approved_by.strip() != owner:
