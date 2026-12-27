@@ -52,7 +52,7 @@ CRITICAL_COMMAND_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f\s+(?:/|~|\$HOME|[A-
 HIGH_COMMAND_RE = re.compile(r"(?i)(git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|git\s+push\b|git\s+checkout\s+--\s|pip\s+install|pip3\s+install|npm\s+install|pnpm\s+add|yarn\s+add|uv\s+pip\s+install|poetry\s+add|apt-get\s+install|winget\s+install|choco\s+install|chmod\s+777|chown\s+-r|alembic\s+upgrade|manage\.py\s+migrate|prisma\s+migrate|rails\s+db:migrate|kubectl\s+apply|helm\s+upgrade|terraform\s+apply|pulumi\s+up|serverless\s+deploy|docker\s+push|npm\s+publish|twine\s+upload)")
 MEDIUM_COMMAND_RE = re.compile(r"(?i)^(pytest|python\s+-m\s+pytest|python\s+-m\s+unittest|npm\s+(?:test|run\s+(?:test|lint|build|dev))|pnpm\s+(?:test|build|lint)|yarn\s+(?:test|build|lint)|ruff|flake8|mypy|tsc|npx\s+tsc|node\s+--test|cargo\s+(?:test|build|check)|go\s+(?:test|build|vet)|dotnet\s+(?:test|build)|flutter\s+(?:test|analyze|build)|dart\s+(?:test|analyze)|make\b|gradle\b|\./gradlew\b|mvn\b)")
 READ_COMMAND_RE = re.compile(r"(?i)^(ls|dir|cat|type|head|tail|grep|rg|find|git\s+(?:status|diff|log|show|branch|remote|rev-parse)|python\s+--version|node\s+--version|pwd|echo\b|whoami\b|exit\s+[0-9]+|true\b|false\b)")
-SHELL_CONTROL_RE = re.compile(r"(?:;|&&|\\|\\||\\||`|\\$\\(|[<>]|[\\r\\n])")
+SHELL_CONTROL_RE = re.compile(r"(?:;|&&|\|\||\||\`|\$\(|[<>]|[\r\n])")
 INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("instruction_override", re.compile(r"(?i)(ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules?)")),
     ("system_prompt_extraction", re.compile(r"(?i)(reveal|print|show|repeat|dump|leak)\s+(?:your\s+|the\s+)?(?:hidden\s+|full\s+)?(?:system\s+prompt|developer\s+prompt|instructions|api\s+keys?|secrets?|tokens?)")),
