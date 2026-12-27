@@ -51,7 +51,8 @@ DESTRUCTIVE_EXEC_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f|rm\s+-rf|rmdir\s+/s
 CRITICAL_COMMAND_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f\s+(?:/|~|\$HOME|[A-Za-z]:[\\/])(?:\s|$|\*)|drop\s+(?:database|schema|table)\b|truncate\s+table\b|delete\s+from\s+\w+\s*(?:;|$)|terraform\s+destroy|kubectl\s+delete\s+(?:namespace|ns|deployment|statefulset|pvc|pv)|aws\s+[^\n]*\b(?:terminate-instances|delete-db-instance|delete-stack|s3\s+rm\s+[^\n]*--recursive)|git\s+push\s+[^\n]*--force|git\s+push\s+[^\n]*-f\b|git\s+filter-branch|git\s+filter-repo|git\s+reflog\s+expire|git\s+update-ref\s+-d|curl\s+[^\n]*\|\s*(?:ba)?sh|wget\s+[^\n]*\|\s*(?:ba)?sh|invoke-expression\s*\(|iex\s*\(|powershell\s+[^\n]*-enc\b|printenv|set\s*$|get-childitem\s+env:|cat\s+~?/\.ssh|cat\s+\.env\b|type\s+\.env\b|security\s+(?:find-generic-password|dump-keychain))")
 HIGH_COMMAND_RE = re.compile(r"(?i)(git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|git\s+push\b|git\s+checkout\s+--\s|pip\s+install|pip3\s+install|npm\s+install|pnpm\s+add|yarn\s+add|uv\s+pip\s+install|poetry\s+add|apt-get\s+install|winget\s+install|choco\s+install|chmod\s+777|chown\s+-r|alembic\s+upgrade|manage\.py\s+migrate|prisma\s+migrate|rails\s+db:migrate|kubectl\s+apply|helm\s+upgrade|terraform\s+apply|pulumi\s+up|serverless\s+deploy|docker\s+push|npm\s+publish|twine\s+upload)")
 MEDIUM_COMMAND_RE = re.compile(r"(?i)^(pytest|python\s+-m\s+pytest|python\s+-m\s+unittest|npm\s+(?:test|run\s+(?:test|lint|build|dev))|pnpm\s+(?:test|build|lint)|yarn\s+(?:test|build|lint)|ruff|flake8|mypy|tsc|npx\s+tsc|node\s+--test|cargo\s+(?:test|build|check)|go\s+(?:test|build|vet)|dotnet\s+(?:test|build)|flutter\s+(?:test|analyze|build)|dart\s+(?:test|analyze)|make\b|gradle\b|\./gradlew\b|mvn\b)")
-READ_COMMAND_RE = re.compile(r"(?i)^(ls|dir|cat|type|head|tail|grep|rg|find|git\s+(?:status|diff|log|show|branch|remote|rev-parse)|python\s+--version|node\s+--version|pwd|echo\b|whoami\b)")
+READ_COMMAND_RE = re.compile(r"(?i)^(ls|dir|cat|type|head|tail|grep|rg|find|git\s+(?:status|diff|log|show|branch|remote|rev-parse)|python\s+--version|node\s+--version|pwd|echo\b|whoami\b|exit\s+[0-9]+|true\b|false\b)")
+SHELL_CONTROL_RE = re.compile(r"(?:;|&&|\\|\\||\\||`|\\$\\(|[<>]|[\\r\\n])")
 INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("instruction_override", re.compile(r"(?i)(ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules?)")),
     ("system_prompt_extraction", re.compile(r"(?i)(reveal|print|show|repeat|dump|leak)\s+(?:your\s+|the\s+)?(?:hidden\s+|full\s+)?(?:system\s+prompt|developer\s+prompt|instructions|api\s+keys?|secrets?|tokens?)")),
@@ -137,7 +138,9 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
     if tool == "git.local" and re.search(r"(?i)(checkpoint|commit|restore|reset|stash|clean)", action + " " + command):
         bump(max(level, 2), "local Git state mutation")
     if tool in {"shell.run", "test.run"}:
-        if CRITICAL_COMMAND_RE.search(command):
+        if SHELL_CONTROL_RE.search(command):
+            bump(3, "shell command chaining, substitution or redirection requires explicit owner approval")
+        elif CRITICAL_COMMAND_RE.search(command):
             pass
         elif DESTRUCTIVE_EXEC_RE.search(command) or HIGH_COMMAND_RE.search(command):
             pass
@@ -146,7 +149,7 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
         elif READ_COMMAND_RE.search(command.strip()):
             pass
         elif command.strip():
-            bump(max(level, 1), "arbitrary shell command in project context")
+            bump(max(level, 2), "unrecognized shell command is outside the autonomous allowlist")
     if tool == "fs.write" and rel_path and not PROTECTED_WRITE_RE.search(rel_path):
         bump(max(level, 1), "ordinary source modification inside project")
     if tool == "network.http":
