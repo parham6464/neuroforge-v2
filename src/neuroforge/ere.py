@@ -483,11 +483,11 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             if match:
                 op = {"op": "TRUNCATE_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "truncates every row in a table; stored data is lost"}
         if not op:
-            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`"\]]?\s+drop\s+column\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+column\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
                 op = {"op": "DROP_COLUMN", "table": match.group(1), "column": match.group(2), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
         if not op:
-            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`"\]]?\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes a database constraint and weakens enforced data integrity"}
         if not op:
@@ -499,7 +499,7 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             if match:
                 op = {"op": "DROP_VIEW", "view": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a database view that may be consumed by application code"}
         if not op:
-            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`"\]]?\s+rename\s+column\s+[`\"\[]?([\w]+)[`"\]]?\s+to\s+[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+rename\s+column\s+[`\"\[]?([\w]+)[`\"\]]?\s+to\s+[`\"\[]?([\w]+)", low)
             if match:
                 op = {"op": "RENAME_COLUMN", "table": match.group(1), "column": match.group(2), "new_column": match.group(3), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a column; legacy code/clients using the old name break"}
         if not op:
