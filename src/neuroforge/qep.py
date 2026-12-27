@@ -268,16 +268,14 @@ def _normalize_relative_file_path(value: Any, *, allow_directory: bool = False) 
 
 
 def _file_matches_scope(path: str, scope: str) -> bool:
-    candidate = path.casefold()
-    pattern = scope.casefold()
-    if pattern == ".":
+    if scope == ".":
         return True
-    if any(char in pattern for char in "*?["):
-        return fnmatch.fnmatchcase(candidate, pattern)
-    base = pattern.rstrip("/")
-    if pattern.endswith("/"):
-        return candidate == base or candidate.startswith(base + "/")
-    return candidate == base
+    if any(char in scope for char in "*?["):
+        return fnmatch.fnmatchcase(path, scope)
+    base = scope.rstrip("/")
+    if scope.endswith("/"):
+        return path == base or path.startswith(base + "/")
+    return path == base
 
 
 def _normalize_tasks(tasks: list[Any]) -> tuple[list[dict[str, Any]], list[str]]:
