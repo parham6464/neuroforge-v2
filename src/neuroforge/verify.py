@@ -14,6 +14,7 @@ from typing import Any
 
 from . import __version__
 from .security import security_scan
+from . import trust
 
 DEFAULT_TIMEOUT = 300
 
@@ -37,8 +38,24 @@ def _preview(text: str, limit: int = 2200) -> str:
     return clean if len(clean) <= limit else clean[-limit:]
 
 
-def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
+def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT, *, project: Path) -> dict[str, Any]:
     started = time.perf_counter()
+    decision = trust.evaluate(
+        project,
+        actor="ai_agent",
+        tool="test.run",
+        action="run verification command",
+        command=command,
+    )
+    if not decision.get("allowed"):
+        return {
+            "status": "blocked",
+            "exit_code": None,
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+            "stdout_preview": "",
+            "stderr_preview": "Command was not executed because the NeuroForge Trust policy did not allow it.",
+            "trust_decision": decision,
+        }
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
@@ -149,7 +166,7 @@ def run_verify(
     if not effective_test and auto_discover:
         effective_test = _discover_test_command(project) or ""
     if effective_test:
-        result = _run_command(effective_test, project, timeout=timeout)
+        result = _run_command(effective_test, project, timeout=timeout, project=project)
         checks.append({"name": "tests", "required": True, "status": result["status"], "command": effective_test, "exit_code": result["exit_code"], "duration_ms": result["duration_ms"], "reason": "tests passed" if result["status"] == "passed" else "test command failed"})
         commands["tests"] = {"command": effective_test, **result}
     else:
@@ -157,7 +174,7 @@ def run_verify(
 
     if (lint_cmd or "").strip():
         lint_command = str(lint_cmd).strip()
-        result = _run_command(lint_command, project, timeout=timeout)
+        result = _run_command(lint_command, project, timeout=timeout, project=project)
         checks.append({"name": "lint", "required": True, "status": result["status"], "command": lint_command, "exit_code": result["exit_code"], "duration_ms": result["duration_ms"], "reason": "lint passed" if result["status"] == "passed" else "lint command failed"})
         commands["lint"] = {"command": lint_command, **result}
 
