@@ -11,12 +11,14 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from . import __version__, trust
+from .nfutil import write_json
 from .security import security_scan
 
 DEFAULT_TIMEOUT = 300
@@ -376,7 +378,7 @@ def run_verify(
     evidence_dir.mkdir(parents=True, exist_ok=True)
     safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", label or "verify").strip("-") or "verify"
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    evidence_file = evidence_dir / f"{safe_label}-{stamp}-{os.getpid()}.json"
+    evidence_file = evidence_dir / f"{safe_label}-{stamp}-{os.getpid()}-{uuid.uuid4().hex[:12]}.json"
     payload: dict[str, Any] = {
         "engine": "neuroforge-v2-icm",
         "engine_version": __version__,
@@ -399,7 +401,7 @@ def run_verify(
         "evidence_file": str(evidence_file),
         "note": "A required missing/skipped check is INCOMPLETE, never PASS. Browser checks are an HTTP smoke unless a real browser audit was run separately.",
     }
-    evidence_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_json(evidence_file, payload)
     state_path = project / ".neuroforge" / "state.json"
     if state_path.is_file():
         try:
@@ -407,7 +409,7 @@ def run_verify(
             state["last_gate"] = status
             state["last_evidence"] = str(evidence_file)
             state["updated_at"] = _now()
-            state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            write_json(state_path, state)
         except Exception:
             pass
     try:

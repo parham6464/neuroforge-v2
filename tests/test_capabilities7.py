@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
+import stat
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from conftest import run_cli
 
-from neuroforge import archhealth, economics, knowledge, observability, repro, trust, twin
+from neuroforge import archhealth, economics, knowledge, nfutil, observability, repro, trust, twin
 from neuroforge.impact import analyze_impact
 from neuroforge.planner import build_plan
 from neuroforge.verify import run_verify
@@ -522,3 +524,31 @@ def test_mcp_verify_exposes_peig_option(tmp_path: Path) -> None:
 
     props = TOOL_SCHEMAS["verify"]["inputSchema"]["properties"]
     assert props["peig"]["type"] == "boolean"
+
+
+def test_write_json_atomically_replaces_under_concurrent_writers(tmp_path: Path) -> None:
+    target = tmp_path / "state.json"
+    total = 160
+
+    def write(index: int) -> str:
+        return nfutil.write_json(target, {"index": index, "payload": "x" * 2048})
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        paths = list(pool.map(write, range(total)))
+
+    assert paths == [str(target)] * total
+    saved = json.loads(target.read_text(encoding="utf-8"))
+    assert isinstance(saved["index"], int) and len(saved["payload"]) == 2048
+    assert list(tmp_path.glob(".state.json.*.tmp")) == []
+    if os.name != "nt":
+        target.chmod(0o600)
+        nfutil.write_json(target, {"index": -1, "payload": "private"})
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_verify_evidence_files_do_not_collide_for_repeated_labels(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "verify-collision")
+    first = run_verify(project, label="same-label", test_cmd="exit 0", skip_security=True)
+    second = run_verify(project, label="same-label", test_cmd="exit 0", skip_security=True)
+    assert first["evidence_file"] != second["evidence_file"]
+    assert Path(first["evidence_file"]).is_file() and Path(second["evidence_file"]).is_file()
