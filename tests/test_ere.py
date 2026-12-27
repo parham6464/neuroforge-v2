@@ -374,3 +374,26 @@ def test_ere_run_artifacts_cli_plan_and_impact_integration(tmp_path: Path) -> No
     assert mcp_contracts["breaking_count"] >= 1 and mcp_contracts["versioning_needed"] is True
     caps = json.loads(run_cli(["capabilities", "--json"]).stdout.decode("utf-8"))
     assert any(item["command"] == "ere" for item in caps["native_commands"])
+
+
+def test_ere_explicit_migration_paths_cannot_escape_project(tmp_path: Path) -> None:
+    from neuroforge import ere
+    project = tmp_path / "migration-project"
+    (project / "migrations").mkdir(parents=True)
+    outside = tmp_path / "outside.sql"
+    outside.write_text("DROP TABLE production_accounts;", encoding="utf-8")
+
+    direct = ere.analyze_schema(project, migration_files=[str(outside)])
+    traversal = ere.analyze_schema(project, migration_files=["../outside.sql"])
+    directory = ere.analyze_schema(project, migration_files=[str(tmp_path)])
+    assert direct["migration_count"] == 0 and direct["operations"] == []
+    assert traversal["migration_count"] == 0 and traversal["operations"] == []
+    assert directory["migration_count"] == 0 and directory["operations"] == []
+
+    link = project / "migrations" / "outside.sql"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        return  # Symlink creation may be unavailable on restricted Windows runners.
+    symlinked = ere.analyze_schema(project, migration_files=["migrations/outside.sql"])
+    assert symlinked["migration_count"] == 0 and symlinked["operations"] == []
