@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import threading
 import uuid
 from collections.abc import Iterable
@@ -161,7 +162,13 @@ def write_json(path: Path, data: Any) -> str:
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
         with _APPEND_JSONL_THREAD_LOCK, _append_jsonl_process_lock(path):
+            try:
+                existing_mode = stat.S_IMODE(path.stat().st_mode)
+            except OSError:
+                existing_mode = None
             temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            if existing_mode is not None:
+                os.chmod(temporary, existing_mode)
             temporary.replace(path)
     finally:
         try:
