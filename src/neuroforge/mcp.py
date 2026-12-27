@@ -128,7 +128,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "git": {
         "description": "Local-only Git helpers: status, identity (never changes git config), log, checkpoint (local commit with existing identity), restore (destructive; requires explicit confirm and keeps a safety stash).",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["status", "identity", "log", "checkpoint", "restore"]}, "message": {"type": "string"}, "ref": {"type": "string"}, "confirm": {"type": "boolean"}, "keep_backup": {"type": "boolean"}, "allow_empty": {"type": "boolean"}, "limit": {"type": "integer"}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["status", "identity", "log", "checkpoint", "restore"]}, "message": {"type": "string"}, "ref": {"type": "string"}, "confirm": {"type": "boolean"}, "approval_id": {"type": "string"}, "keep_backup": {"type": "boolean"}, "allow_empty": {"type": "boolean"}, "limit": {"type": "integer"}}},
     },
     "observe": {
         "description": "Engineering Observability & Evaluation: append-only evidence ledger, verification evaluation (VERIFIED/PARTIALLY_VERIFIED/UNVERIFIED/FAILED), failure-pattern detection, false-completion checks and timeline reconstruction.",
@@ -351,7 +351,12 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         if action == "checkpoint":
             return gitops.create_checkpoint(project, str(args.get("message") or ""), allow_empty=bool(args.get("allow_empty")))
         if action == "restore":
-            return gitops.restore(project, str(args.get("ref") or ""), confirm=bool(args.get("confirm")), keep_backup=bool(args.get("keep_backup", True)))
+            return gitops.restore(
+                project, str(args.get("ref") or ""),
+                confirm=bool(args.get("confirm")),
+                keep_backup=bool(args.get("keep_backup", True)),
+                approval_id=str(args.get("approval_id") or ""),
+            )
         return gitops.status(project)
     if name == "observe":
         action = str(args.get("action") or "report")
