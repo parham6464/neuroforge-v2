@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import platform
 from pathlib import Path
 
 from conftest import run_cli
@@ -304,7 +305,7 @@ def test_reproducibility_manifest_never_leaks_secrets_and_detects_drift(tmp_path
     assert "SENTRY_DSN" in subjects and "node" in subjects.lower()
     # Compare with a simulated other machine manifest.
     other = {
-        "os": {"system": "Windows", "release": "11", "machine": "AMD64"},
+        "os": {"system": "Linux" if platform.system() == "Windows" else "Windows", "release": "test", "machine": "test"},
         "runtimes": {"python": {"version_file": "3.12.0"}, "node": {"version_file": "22.0.0"}},
         "lockfiles": [{"path": "package-lock.json", "sha256": "deadbeef"}],
         "env": {"documented_keys": ["DATABASE_URL"]},
