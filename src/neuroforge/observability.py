@@ -20,10 +20,9 @@ def _ledger(project: Path) -> Path:
     return project / ".neuroforge" / "obs" / "ledger.jsonl"
 
 
-def _event_id(kind: str, ts: str, count: int) -> str:
-    # UUIDs avoid collisions when independent processes append at the same time.
-    del kind, ts, count
-    return "evt-" + uuid.uuid4().hex[:16]
+def _event_id() -> str:
+    # Full UUID entropy keeps event identifiers collision-resistant at ledger scale.
+    return "evt-" + uuid.uuid4().hex
 
 
 def _clean(value: Any) -> Any:
@@ -44,7 +43,7 @@ def load_events(project: str | Path) -> list[dict[str, Any]]:
 def record_event(project: str | Path, kind: str, **data: Any) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     ts = now()
-    event = {"id": _event_id(kind, ts, 0), "ts": ts, "kind": str(kind), "data": _clean({k: v for k, v in data.items() if v is not None})}
+    event = {"id": _event_id(), "ts": ts, "kind": str(kind), "data": _clean({k: v for k, v in data.items() if v is not None})}
     append_jsonl(_ledger(project), event)
     return {"ok": True, "event": event, "ledger": str(_ledger(project))}
 
