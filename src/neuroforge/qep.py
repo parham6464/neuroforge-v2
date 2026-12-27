@@ -1092,7 +1092,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
             output["_qep_changed_file_errors"] = ["changed_files_must_be_a_list_of_relative_paths"]
             raw_files = []
         normalized_files: list[str] = []
-        file_errors = list(output.get("_qep_changed_file_errors") or [])
+        file_errors: list[str] = []
         for raw_file in raw_files:
             normalized_file, file_error = _normalize_relative_file_path(raw_file)
             if file_error:
