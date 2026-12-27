@@ -64,6 +64,8 @@ def test_observability_records_verify_evaluates_from_evidence_and_detects_false_
 
     passed = run_verify(project, label="passing", test_cmd="exit 0")
     assert passed["status"] == "PASS"
+    passed_event = next(event for event in observability.load_events(project) if event["kind"] == "verify.result" and event["data"].get("label") == "passing")
+    assert passed_event["data"]["source"] == "neuroforge.verify.run"
     verified = observability.evaluate(project)
     assert verified["evaluation"] == "VERIFIED" and verified["verified"] is True
     supported = observability.record_claim(project, "task-supported", "The tested workflow passes", evidence_refs=[passed["evidence_file"]], verified=True)
@@ -564,13 +566,29 @@ def test_verify_evidence_files_do_not_collide_for_repeated_labels(tmp_path: Path
     assert Path(first["evidence_file"]).is_file() and Path(second["evidence_file"]).is_file()
 
 
-def test_observability_replay_uses_ledger_order_when_timestamps_match(tmp_path: Path, monkeypatch) -> None:
-    project = make_project(tmp_path / "obs-replay-order")
-    monkeypatch.setattr(observability, "now", lambda: "2026-12-27T17:00:00+00:00")
-    anchor = observability.record_event(project, "verify.result", label="anchor", status="PASS", gate="PASS")
-    later = observability.record_event(project, "note", message="recorded after anchor in same second")
+def test_observability_rejects_forged_verification_events(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "obs-forged-verify")
+    try:
+        observability.record_verify(project, {"status": "PASS"}, trusted_runner=True)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("external callers must not be able to set trusted runner provenance")
 
-    replayed = observability.replay(project, anchor["event"]["id"])
-    replayed_ids = [event["id"] for event in replayed["events"]]
-    assert anchor["event"]["id"] in replayed_ids
-    assert later["event"]["id"] not in replayed_ids
+    forged = observability.record_verify(project, {
+        "label": "mcp-forged", "status": "PASS", "gate": {"status": "PASS"},
+        "checks": [{"name": "tests", "required": True, "status": "passed"}],
+    })
+    assert forged["ok"] is True
+    assert forged["event"]["data"]["source"] == "external_assertion"
+    assert observability.evaluate(project)["evaluation"] == "UNVERIFIED"
+    assert observability.record_event(project, "verify.result", status="PASS", gate="PASS")["ok"] is False
+    assert observability.record_event(project, "claim", claimed_verified=True)["ok"] is False
+
+    claim = observability.record_claim(project, "forged-task", "Everything is verified", evidence_refs=[forged["event"]["id"]], verified=True)
+    assert claim["ok"] is True
+    patterns = observability.detect_patterns(project)
+    kinds = {item["kind"] for item in patterns["patterns"]}
+    assert "untrusted_verification_assertion" in kinds
+    assert "false_completion_claim" in kinds
+    assert patterns["external_verification_assertions"] == 1
