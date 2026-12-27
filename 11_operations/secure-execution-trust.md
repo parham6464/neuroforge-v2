@@ -4,7 +4,7 @@ Strengthens `security.py` and operations with an enforceable, deterministic trus
 ## Model
 - Actors: `human_owner` (full authority), `ai_agent` (autonomous up to MEDIUM), `plugin` and `adapter` (read-only LOW by default; never inherit agent privileges).
 - Tools manifest: `fs.read`, `fs.write`, `shell.run`, `test.run`, `network.http`, `external.api`, `git.local`, `git.remote`, `secret.read` (owner only), `deploy.publish` (owner approval). Unlisted tools are denied to restricted actors.
-- Risk levels LOW / MEDIUM / HIGH / CRITICAL with context-aware classification: project path boundary, secret paths/files (`.env`, keys, credentials), protected writes (`.git`, CI workflows, Dockerfile, production config, auth/permission/RBAC code, manifests), destructive commands (`rm -rf`, disk/DB drops, `terraform destroy`, `kubectl delete`, force-push/history rewrite, pipe-to-shell), dependency installs/migrations/deploys, external side effects.
+- Risk levels LOW / MEDIUM / HIGH / CRITICAL with context-aware classification: project path boundary, secret paths/files (`.env`, keys, credentials), protected writes (`.git`, CI workflows, Dockerfile, production config, auth/permission/RBAC code, manifests), destructive commands (`rm -rf`, disk/DB drops, `terraform destroy`, `kubectl delete`, force-push/history rewrite, pipe-to-shell), dependency installs/migrations/deploys, external side effects. Shell execution is fail-closed: only explicit test/lint/build/read-only command forms are autonomous; unknown commands, command chaining/substitution/redirection, secret-file arguments and sensitive Git operations require owner approval.
 
 ## Decisions & approvals
 `neuroforge trust classify|evaluate --tool T --operation "..." [--path P --command C --network URL --actor ai_agent] --json`
@@ -12,7 +12,7 @@ Strengthens `security.py` and operations with an enforceable, deterministic trus
 - HIGH exceeds the actor's autonomous limit → `require_approval`. CRITICAL → `require_approval` and requires `acknowledge_critical`.
 - `trust approve --request-id ID --approved-by OWNER [--note .. --acknowledge-critical] --json` issues a unique approval token only after interactive local-terminal confirmation. The token expires after 10 minutes and is consumed atomically once; it is bound to the exact operation fingerprint.
 - Pass the returned `approval.approval_id` (not the request fingerprint) as `--approval-id` when re-running the exact operation. A ledger entry is never applied implicitly; replay, expiry and operation mismatch are rejected.
-- Approval issuance and consumption are serialized with OS-level file locks. Consumption is recorded in `.neuroforge/trust/consumed_approvals.jsonl` and the audit trail.
+- Approval issuance and consumption are serialized with OS-level file locks. The bearer token is returned once and only its SHA-256 hash is stored in the approval ledger; the token is never written in plaintext. Consumption is recorded in `.neuroforge/trust/consumed_approvals.jsonl` and the audit trail. Fingerprints are bound to the canonical project path.
 - Every evaluation/approval is appended to `.neuroforge/trust/audit.jsonl` (secrets redacted).
 
 ## Untrusted content
