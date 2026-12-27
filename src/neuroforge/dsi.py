@@ -1530,6 +1530,7 @@ def run_dsi(
         return {
             "ok": False,
             "domain": "DSI",
+            "mode": mode_norm,
             "error": "unsafe_output_path",
             "message": "DSI artifacts and analysis cache must be outside both the source and target projects; " + "; ".join(unsafe_writes),
             "acquisition": acquired,
