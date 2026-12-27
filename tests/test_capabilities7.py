@@ -168,7 +168,10 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     monkeypatch.setattr("builtins.input", lambda prompt: f"APPROVE {crit['request_id']}")
     ack = trust.approve(project, crit["request_id"], approved_by="Project Owner", acknowledge_critical=True)
     assert ack["ok"]
-    final = trust.evaluate(project, actor="ai_agent", tool="shell.run", action="run", command="git push origin main --force")
+    final = trust.evaluate(
+        project, actor="ai_agent", tool="shell.run", action="run",
+        command="git push origin main --force", approval_id=ack["approval"]["approval_id"],
+    )
     assert final["decision"] == "allow" and "acknowledg" not in " ".join(final["risk_reasons"]).lower() or final["decision"] == "allow"
     # untrusted content is data, not instructions
     # MCP callers cannot self-assert a human owner identity to approve their own operation.
