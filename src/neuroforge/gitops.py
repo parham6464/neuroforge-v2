@@ -318,7 +318,7 @@ def create_checkpoint(
             "request_id": decision.get("request_id"),
             "trust_decision": decision,
         }
-    add = _git(project, ["add", "-A", "--", ".", ":(exclude).neuroforge/**"])
+    add = _git(project, ["add", "-A", "--", ".", ":(exclude).neuroforge", ":(exclude).neuroforge/**"])
     if not add["ok"]:
         return {"ok": False, "error": "git add failed: " + add["stderr"].strip()[:300]}
     staged_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
@@ -435,7 +435,7 @@ def restore(
         }
     backup_sha = ""
     if keep_backup and st.get("dirty"):
-        stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}", "--", ".", ":(exclude).neuroforge/**"], timeout=60)
+        stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}", "--", ".", ":(exclude).neuroforge", ":(exclude).neuroforge/**"], timeout=60)
         if not stash["ok"]:
             return {"ok": False, "error": "Could not create the safety stash of uncommitted work; refusing destructive restore: " + stash["stderr"].strip()[:300], "preview": preview}
         backup_sha = _git(project, ["rev-parse", "stash@{0}"])["stdout"].strip()
