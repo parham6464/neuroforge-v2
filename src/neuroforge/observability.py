@@ -40,7 +40,7 @@ def load_events(project: str | Path) -> list[dict[str, Any]]:
     return read_jsonl(_ledger(project), limit=10000)
 
 
-def record_event(project: str | Path, kind: str, **data: Any) -> dict[str, Any]:
+def _record_event(project: str | Path, kind: str, data: dict[str, Any]) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     ts = now()
     event = {"id": _event_id(), "ts": ts, "kind": str(kind), "data": _clean({k: v for k, v in data.items() if v is not None})}
@@ -48,21 +48,25 @@ def record_event(project: str | Path, kind: str, **data: Any) -> dict[str, Any]:
     return {"ok": True, "event": event, "ledger": str(_ledger(project))}
 
 
-def record_verify(project: str | Path, verify_payload: dict[str, Any]) -> dict[str, Any]:
-    return record_event(
-        project,
-        "verify.result",
-        label=verify_payload.get("label"),
-        status=verify_payload.get("status"),
-        gate=(verify_payload.get("gate") or {}).get("status"),
-        summary=(verify_payload.get("gate") or {}).get("summary"),
-        checks=[{"name": c.get("name"), "required": c.get("required"), "status": c.get("status"), "reason": c.get("reason")} for c in verify_payload.get("checks") or []],
-        findings_count=len(verify_payload.get("findings") or []),
-        evidence_file=verify_payload.get("evidence_file", ""),
-        duration_ms=verify_payload.get("duration_ms"),
-        source="neuroforge verify",
-    )
+def record_event(project: str | Path, kind: str, **data: Any) -> dict[str, Any]:
+    if str(kind) in {"verify.result", "claim"}:
+        return {"ok": False, "error": "reserved_event_kind", "kind": str(kind)}
+    return _record_event(project, kind, data)
 
+
+def record_verify(project: str | Path, verify_payload: dict[str, Any], *, trusted_runner: bool = False) -> dict[str, Any]:
+    gate = verify_payload.get("gate") or {}
+    return _record_event(project, "verify.result", {
+        "label": verify_payload.get("label"),
+        "status": verify_payload.get("status"),
+        "gate": gate.get("status"),
+        "summary": gate.get("summary"),
+        "checks": [{"name": c.get("name"), "required": c.get("required"), "status": c.get("status"), "reason": c.get("reason")} for c in verify_payload.get("checks") or []],
+        "findings_count": len(verify_payload.get("findings") or []),
+        "evidence_file": verify_payload.get("evidence_file", ""),
+        "duration_ms": verify_payload.get("duration_ms"),
+        "source": "neuroforge.verify.run" if trusted_runner else "external_assertion",
+    })
 
 def record_decision(project: str | Path, decision: str, *, assumptions: list[str] | None = None, evidence: list[str] | None = None, task: str = "") -> dict[str, Any]:
     return record_event(project, "decision", decision=decision, assumptions=assumptions or [], evidence=evidence or [], task=task)
@@ -73,7 +77,7 @@ def record_attempt(project: str | Path, task: str, approach: str, outcome: str, 
 
 
 def record_claim(project: str | Path, task: str, claim: str, *, evidence_refs: list[str] | None = None, verified: bool = False) -> dict[str, Any]:
-    return record_event(project, "claim", task=task, claim=claim, evidence_refs=evidence_refs or [], claimed_verified=bool(verified))
+    return _record_event(project, "claim", {"task": task, "claim": claim, "evidence_refs": evidence_refs or [], "claimed_verified": bool(verified)})
 
 
 def _verify_events(events: list[dict[str, Any]], run_id: str | None = None) -> list[dict[str, Any]]:
@@ -85,11 +89,14 @@ def _verify_events(events: list[dict[str, Any]], run_id: str | None = None) -> l
 
 def evaluate(project: str | Path, run_id: str | None = None) -> dict[str, Any]:
     events = load_events(project)
-    verifies = _verify_events(events, run_id)
+    all_verifies = _verify_events(events, run_id)
+    verifies = [event for event in all_verifies if (event.get("data") or {}).get("source") == "neuroforge.verify.run"]
+    external_assertions = len(all_verifies) - len(verifies)
     if not verifies:
         return {
             "ok": True, "domain": "Observability", "evaluation": "UNVERIFIED", "verified": False,
-            "reason": "No executed verify.result evidence exists in the ledger. Self-reported success is not proof.",
+            "reason": "No trusted NeuroForge verify.run execution exists in the ledger. External verification assertions are not proof.",
+            "external_verification_assertions": external_assertions,
             "dimensions": {}, "evidence_refs": [], "limitations": ["Nothing has been executed/recorded yet."],
         }
     event = verifies[-1]
@@ -130,7 +137,7 @@ def evaluate(project: str | Path, run_id: str | None = None) -> dict[str, Any]:
     return {
         "ok": True, "domain": "Observability", "run_id": event.get("id"), "source_event": event.get("id"),
         "evaluated_at": event.get("ts"), "gate_status": gate_status, "evaluation": evaluation,
-        "verified": evaluation == "VERIFIED", "dimensions": dims,
+        "verified": evaluation == "VERIFIED", "dimensions": dims, "external_verification_assertions": external_assertions,
         "satisfied_requirements": [c.get("name") for c in required if c.get("status") == "passed"],
         "failed_requirements": failed_required, "not_verified_requirements": incomplete_required,
         "evidence_refs": [data.get("evidence_file")] if data.get("evidence_file") else [],
@@ -140,10 +147,14 @@ def evaluate(project: str | Path, run_id: str | None = None) -> dict[str, Any]:
 
 def detect_patterns(project: str | Path) -> dict[str, Any]:
     events = load_events(project)
-    verifies = [e for e in events if e.get("kind") == "verify.result"]
+    all_verifies = _verify_events(events)
+    verifies = [e for e in all_verifies if (e.get("data") or {}).get("source") == "neuroforge.verify.run"]
+    external_verifies = [e for e in all_verifies if (e.get("data") or {}).get("source") != "neuroforge.verify.run"]
     attempts = [e for e in events if e.get("kind") == "attempt"]
     claims = [e for e in events if e.get("kind") == "claim"]
     patterns: list[dict[str, Any]] = []
+    if external_verifies:
+        patterns.append({"kind": "untrusted_verification_assertion", "subject": "verify", "count": len(external_verifies), "severity": "high", "evidence": "Verification results were submitted as assertions rather than produced by neuroforge.verify.run."})
     failed_checks = Counter()
     failed_labels = Counter()
     for e in verifies:
@@ -226,7 +237,7 @@ def detect_patterns(project: str | Path) -> dict[str, Any]:
     incomplete = sum(1 for e in verifies if (e.get("data") or {}).get("gate") == "INCOMPLETE")
     if incomplete >= 2:
         patterns.append({"kind": "incomplete_verification", "subject": "verify", "count": incomplete, "severity": "medium", "evidence": f"{incomplete} verify runs ended INCOMPLETE (required checks missing/skipped)"})
-    return {"ok": True, "domain": "Observability", "events": len(events), "verify_runs": len(verifies), "attempts": len(attempts), "claims": len(claims), "claims_without_evidence": claims_without_evidence, "claims_with_unmatched_evidence": claims_with_unmatched_evidence, "pattern_count": len(patterns), "patterns": patterns, "note": "Claims marked verified are checked against an earlier recorded PASS verify event ID or exact evidence-file reference. This establishes provenance, not semantic coverage; absence of a pattern is not proof of good practice."}
+    return {"ok": True, "domain": "Observability", "events": len(events), "verify_runs": len(verifies), "external_verification_assertions": len(external_verifies), "attempts": len(attempts), "claims": len(claims), "claims_without_evidence": claims_without_evidence, "claims_with_unmatched_evidence": claims_with_unmatched_evidence, "pattern_count": len(patterns), "patterns": patterns, "note": "Claims marked verified are checked against an earlier recorded PASS verify event ID or exact evidence-file reference. This establishes provenance, not semantic coverage; absence of a pattern is not proof of good practice."}
 
 
 def replay(project: str | Path, run_id: str | None = None) -> dict[str, Any]:
