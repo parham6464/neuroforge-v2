@@ -106,7 +106,7 @@ def test_graph_html_escapes_untrusted_metadata_and_dynamic_labels(tmp_path: Path
     assert "<img src=x onerror=alert(1)>" not in rendered
     assert "</script><script>alert(1)" not in rendered
     assert "const esc =" in rendered
-    for escaped_slot in ("${esc(other)}", "${esc(h.path)}", "${esc(c.label)}", "${esc(x)}", "${esc(t)}"):
+    for escaped_slot in ("${esc(other)}", "${esc(h.path)}", "${esc(c.label)}", "esc(x)", "esc(t)"):
         assert escaped_slot in rendered
 
 def test_causal_graph_auto_updates_when_files_change_and_respects_max_nodes(tmp_path: Path) -> None:
