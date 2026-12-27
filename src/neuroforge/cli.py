@@ -16,6 +16,7 @@ from . import (
     IDENTITY,
     __version__,
     aeaf,
+    antislop,
     archhealth,
     cei,
     csae,
@@ -74,7 +75,7 @@ IMPLEMENTED = {
     "benchmark-engineering", "self-guard", "benchmark-ai-first", "assist", "memory", "tech", "research",
     "sources", "capabilities", "agents", "mcp", "route", "context", "map", "guide", "business-analyze",
     "health", "security-audit", "dsi", "pesm", "aeaf", "pxi", "ere",
-    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei", "gpci", "qep",
+    "peig", "graph", "git", "observe", "trust", "twin", "knowledge", "repro", "arch", "econ", "csae", "cei", "gvei", "gpci", "qep", "antislop",
 }
 
 
@@ -580,6 +581,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--method", default="manual_evidence", choices=["engine_run", "integration_test", "manual_evidence", "screenshot", "test"])
     p.add_argument("--passed", action="store_true", help="Verification passed (requires --evidence)")
     p.add_argument("--notes", default="")
+    p.add_argument("--out", "--output-dir", dest="out")
+    p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    p = sub.add_parser("antislop", help="Anti-Slop UI & copy review (NF-24): deterministic findings mapped to upstream anti-slop rules, optional browser evidence and a PASS/FAIL gate")
+    p.add_argument("action", nargs="?", choices=list(antislop.ANTISLOP_MODES), default="audit")
+    p.add_argument("--project", "-p", default=os.getcwd())
+    p.add_argument("--request", default="")
+    p.add_argument("--browser-report", dest="browser_report", default="", help="JSON report of real rendered browser findings (contrast/accessibility)")
     p.add_argument("--out", "--output-dir", dest="out")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
@@ -1377,6 +1386,19 @@ def main(argv: list[str] | None = None) -> int:
                 human = f"GPCI {payload['context']['engine_name']} · {payload['context']['genre_label']}: applicable={c['applicable']} verified={c['verified']} partial/menu-only={c['partial_or_menu_only']} missing={c['missing']} blocked={c['blocked']} n/a={c['not_applicable']} artifacts={payload['artifacts']['directory']}"
             _emit(payload, as_json, human)
             if (args.action == "verify" and payload.get("ok") is False) or (args.action not in {"discover", "features", "dependencies", "assess"} and payload.get("ok") is False):
+                code = 1
+        elif cmd == "antislop":
+            project = _require_project(args.project)
+            payload = antislop.run_antislop(project, mode=args.action, request=args.request or "", browser_report=args.browser_report or None, output_dir=args.out)
+            if args.action == "rules":
+                human = f"Anti-slop rules ({len(payload['rules'])}): " + ", ".join(item["id"] for item in payload["rules"]) + " · upstream " + payload["upstream"]["repo"]
+            elif args.action == "status":
+                human = f"Anti-slop status: {payload.get('status')} gate={(payload.get('gate') or {}).get('status')}" if payload.get("status") == "run" else "Anti-slop audit has not run yet."
+            else:
+                gate = payload.get("gate") or {}
+                human = f"Anti-slop audit: {gate.get('status')} — {gate.get('summary')} → {(payload.get('artifacts') or {}).get('markdown') or ''}"
+            _emit(payload, as_json, human)
+            if args.action == "audit" and payload.get("ok") is False:
                 code = 1
         elif cmd == "qep":
             def _qep_json(raw: str, kind: type) -> Any:

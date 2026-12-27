@@ -9,6 +9,7 @@ from . import (
     IDENTITY,
     __version__,
     aeaf,
+    antislop,
     cei,
     csae,
     dsi,
@@ -205,6 +206,19 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
             if "NF-23" in matched.get("maps", []):
                 matched["maps"] = [m for m in matched["maps"] if m != "NF-23"]
         route["matched_routes"] = [m for m in route.get("matched_routes", []) if m.get("maps")]
+    antislop_advice = antislop.planner_advice(project, text, scanned=scanned)
+    if antislop_advice.get("apply") and not any(item["id"] == "NF-24" for item in route["maps"]):
+        extra_antislop = map_by_id("NF-24", root)
+        if extra_antislop:
+            insert_at = next((index for index, item in enumerate(route["maps"]) if item["id"] in {"NF-19", "NF-06"}), len(route["maps"]))
+            route["maps"].insert(insert_at, extra_antislop)
+            route["matched_routes"].append({"signals": "anti-slop UI/copy review signal", "mode_hint": "any", "maps": ["NF-24"], "hits": antislop_advice.get("triggers") or []})
+    if not antislop_advice.get("apply"):
+        route["maps"] = [item for item in route["maps"] if item["id"] != "NF-24"]
+        for matched in route.get("matched_routes", []):
+            if "NF-24" in matched.get("maps", []):
+                matched["maps"] = [m for m in matched["maps"] if m != "NF-24"]
+        route["matched_routes"] = [m for m in route.get("matched_routes", []) if m.get("maps")]
     cei_advice = cei.planner_advice(project, text, scanned=scanned)
     if cei_advice.get("apply") and not any(item["id"] == "NF-21" for item in route["maps"]):
         extra_cei = map_by_id("NF-21", root)
@@ -305,6 +319,9 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
     if gpci_advice.get("apply"):
         risks.insert(0, "GPCI game product completeness: never force a universal feature checklist or ship a fake settings menu; decide applicability from genre/platform/dialogue/multiplayer/distribution, mark irrelevant features NOT_APPLICABLE, verify dependencies before settings, treat UI-only options as menu-only suspected until real behavior is verified, and never add online/account/monetization systems silently.")
         acceptance.extend(gpci.acceptance_criteria())
+    if antislop_advice.get("apply"):
+        risks.insert(0, "Anti-slop UI/copy (NF-24): generic AI-looking UI, unreadable low-contrast or too-small text, placeholder/filler copy and disabled zoom fail review; run `neuroforge antislop audit` and fix every HIGH finding. Use real browser evidence for rendered contrast/accessibility; the static filter never proves visual quality.")
+        acceptance.append("Anti-slop (NF-24): `neuroforge antislop audit --project <path>` reports PASS (no HIGH findings) or every HIGH is fixed and re-audited; browser-rendered contrast is checked with real evidence when UI is visible; findings cite AS/upstream R rules.")
     if gvei_advice.get("apply"):
         risks.insert(0, "GVEI game visuals: never upgrade the engine/renderer or rendering pipeline just because the user said 'better graphics'; distinguish visual quality, photorealism, naturalism, cinematic, stylization and detail density; inspect engine + references first; prefer smallest effective reversible lighting/material/composition/environment changes; never fabricate image analysis or claim visual validation without actual before/after output evidence.")
         acceptance.append("GVEI: visual intent is classified with non-goals (no automatic engine upgrade/photorealism); reference roles are preserved and composed without invented measurements; project Visual Bible is updated per project; engine-aware plan is cheap-first and marks high-impact approvals; validation requires real before/after output evidence and otherwise stays not_performed.")
@@ -372,6 +389,7 @@ def build_plan(project_path: str | Path, request: str, mode: str | None = None, 
         "cei": cei_advice,
         "gvei": gvei_advice,
         "gpci": gpci_advice,
+        "antislop": antislop_advice,
         "qep": qep_advice,
         "advanced_capabilities": advanced_capabilities(project, route["mode"]),
         "findings": [],
@@ -414,6 +432,7 @@ def advanced_capabilities(project: Path, mode: str) -> dict[str, Any]:
         "creative_experience": {"command": "neuroforge cei run --project <path> --request <request> --json", "policy": "typed theme tokens, seasonal/event experiences, static aesthetic baseline (no visual verification without browser), evidence-aware trends"},
         "game_visual_experience": {"command": "neuroforge gvei run --project <path> --request <request> --json", "policy": "understand game visual intent first; engine-aware cheap-first plans; no automatic engine upgrade; validation requires real before/after output evidence"},
         "game_product_completeness": {"command": "neuroforge gpci run --project <path> --request <request> --json", "policy": "genre/platform-aware requirements (not a universal checklist); menu-only is never implemented; static is never verified; dependencies before settings"},
+        "anti_slop_review": {"command": "neuroforge antislop audit --project <path> --json [--browser-report <report.json>]", "policy": "filter, not a style guide; HIGH findings fail the gate; static-only never claims visual verification; upstream anti-slop by Miqdad Badjuber (MIT)"},
         "quality_equivalence_principle": {"command": "neuroforge qep status --project <path> --json", "policy": "workload-invariant quality contracts; batching changes scheduling only; evidence-based completion; no hidden quality compression; QEP is a cross-cutting policy, not a domain"},
     }
 

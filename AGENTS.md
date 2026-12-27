@@ -37,6 +37,7 @@ An ICM workspace that is also the NeuroForge engine. The folder is the architect
 | `20_creative_experience_intelligence/` | CEI: creative opportunities, safe theme tokens, seasonal/event experiences, aesthetic baseline, trends, assets and CSAE Creative Studio blueprint |
 | `21_game_visual_experience_intelligence/` | GVEI: game visual intent, references by role, per-project Visual Bible, engine-aware cheap-first visual plans, gap analysis and evidence-gated validation |
 | `22_game_product_completeness_intelligence/` | GPCI: game product completeness — genre/platform-aware feature discovery, standard settings/accessibility/subtitles/controls/save matrix, dependency checks, functional verification and GAME_PRODUCT_REQUIREMENTS |
+| `23_anti_slop/` | NF-24 anti-slop UI/copy filter: `neuroforge antislop audit --project P --json [--browser-report report.json]`; upstream anti-slop by Miqdad Badjuber (MIT) is vendored in `23_anti_slop/vendor/anti-slop/`; HIGH findings fail the gate; static PASS never claims visual verification |
 | `_templates/` | blank starters copied into projects and runs |
 | `_tools/` | link checker, indexer, validator, walk test and workbook builder |
 | `src/neuroforge/qep.py` + `12_capabilities/quality-equivalence-principle.md` | QEP (cross-cutting policy, not a domain): workload-invariant quality contracts, dependency/conflict-aware batching, evidence-based completion (IMPLEMENTED ≠ VERIFIED), drift detection, handoff/resume, multi-agent review |

@@ -10,6 +10,7 @@ from typing import Any
 from . import (
     __version__,
     aeaf,
+    antislop,
     archhealth,
     cei,
     csae,
@@ -172,6 +173,10 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "gpci": {
         "description": "Game Product Completeness Intelligence: discover game product context from request+repo, build a genre/platform/dialogue/multiplayer-aware feature matrix (REQUIRED/STRONGLY_RECOMMENDED/OPTIONAL/CONDITIONAL/NOT_APPLICABLE/NEEDS_USER_DECISION), detect dependencies before settings, distinguish static implementation from functional verification, record evidence-gated verification, and write GAME_PRODUCT_REQUIREMENTS artifact. Never calls a menu option implemented or verified without evidence.",
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(gpci.GPCI_MODES)}, "request": {"type": "string"}, "genre": {"type": "string"}, "platforms": {"type": "array", "items": {"type": "string"}}, "multiplayer": {"type": "boolean"}, "has_dialogue": {"type": "boolean"}, "has_voice": {"type": "boolean"}, "languages": {"type": "array", "items": {"type": "string"}}, "distribution": {"type": "array", "items": {"type": "string"}}, "is_2d": {"type": "boolean"}, "feature": {"type": "string"}, "evidence": {"type": "string"}, "method": {"type": "string"}, "passed": {"type": "boolean"}, "notes": {"type": "string"}, "output_dir": {"type": "string"}}},
+    },
+    "antislop": {
+        "description": "Anti-Slop UI & copy review (NF-24): deterministic audit mapped to upstream anti-slop rules (low contrast declarations, tiny text, placeholder copy, buzzwords, focus-visible, zoom blocking, reduced motion, gradient text), optional real rendered browser evidence and a PASS/FAIL gate. A filter, not a style guide; static PASS never claims visual perfection.",
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(antislop.ANTISLOP_MODES)}, "request": {"type": "string"}, "browser_report": {"type": "string"}, "output_dir": {"type": "string"}}},
     },
     "qep": {
         "description": "Quality Equivalence Principle (cross-cutting policy, not a domain): workload-invariant per-task quality contracts (same task => same contract/fingerprint regardless of task count), dependency/conflict-aware batching with capacity pausing, evidence-based completion states (IMPLEMENTED != VERIFIED; VERIFIED requires evidence + passing checks + verified dependencies), drift detection, context handoff/resume and multi-agent integration review.",
@@ -441,6 +446,8 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         return csae.run_csae(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), change=str(args.get("change") or ""), output_dir=args.get("output_dir"))
     if name == "cei":
         return cei.run_cei(project, str(args.get("request") or ""), mode=str(args.get("action") or "run"), now_iso=str(args.get("now") or ""), events=args.get("events") if isinstance(args.get("events"), list) else None, trends=args.get("trends") if isinstance(args.get("trends"), list) else None, theme_id=str(args.get("theme_id") or ""), output_dir=args.get("output_dir"))
+    if name == "antislop":
+        return antislop.run_antislop(project, mode=str(args.get("action") or "audit"), request=str(args.get("request") or ""), browser_report=args.get("browser_report") or None, output_dir=args.get("output_dir"))
     if name == "qep":
         qep_action = str(args.get("action") or "principle")
         if qep_action == "principle":
