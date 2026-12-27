@@ -120,7 +120,7 @@ def _iter_files(root: Path, max_files: int | None = None) -> tuple[list[Path], d
     return sorted(found), {"skipped_directories": sorted(set(skipped_dirs)), "skipped_large_files": sorted(skipped_large), "truncated": False, "limit": limit}
 
 
-def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, allow_clone: bool = False) -> dict[str, Any]:
+def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, allow_clone: bool = False, approval_id: str = "", trust_project: str | Path | None = None) -> dict[str, Any]:
     raw = str(source or "").strip()
     if not raw:
         raise ValueError("A local repository path or Git URL is required.")
@@ -136,10 +136,40 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
             }
         if not re.match(r"^(?:https://|git@github\.com:|ssh://)", raw, re.I):
             raise ValueError("Only https://, ssh:// or git@github.com: repository URLs are allowed.")
+        from . import trust as trust_policy
+
+        decision = trust_policy.evaluate(
+            Path(trust_project).expanduser().resolve() if trust_project else Path.cwd().resolve(),
+            actor="ai_agent", tool="external.api", action="clone remote source repository",
+            network=raw, external=True, approval_id=approval_id,
+        )
+        if not decision.get("allowed"):
+            return {
+                "ok": False,
+                "status": "approval_required" if decision.get("decision") == "require_approval" else "blocked",
+                "kind": "remote", "source": raw, "request_id": decision.get("request_id"),
+                "trust_decision": decision,
+                "reason": "Remote cloning is blocked until this exact network operation is approved through the local Trust workflow.",
+                "security_note": "No network request was made and no source code was executed.",
+            }
         base = Path(clone_dir).expanduser().resolve() if clone_dir else Path.cwd().resolve() / ".neuroforge" / "sources"
-        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", raw.rstrip("/").split("/")[-1].removesuffix(".git")) or "source"
-        target = base / slug
+        # Include the normalized full URL in the cache identity: repositories with
+        # the same basename must never share a clone directory.
+        normalized_source = raw.strip().rstrip("/")
+        if normalized_source.lower().endswith(".git"):
+            normalized_source = normalized_source[:-4]
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", normalized_source.split("/")[-1]) or "source"
+        identity = hashlib.sha256(normalized_source.lower().encode("utf-8")).hexdigest()[:12]
+        target = base / f"{slug}-{identity}"
         if target.exists():
+            remote = subprocess.run(
+                ["git", "-C", str(target), "remote", "get-url", "origin"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+            )
+            actual = (remote.stdout or "").strip().rstrip("/")
+            expected = raw.rstrip("/")
+            if actual.lower().removesuffix(".git") != expected.lower().removesuffix(".git"):
+                return {"ok": False, "status": "source_identity_mismatch", "source": raw, "path": str(target), "error": "Cached clone origin does not match the requested source; refusing to reuse it."}
             return {"ok": True, "kind": "git", "source": raw, "path": str(target), "cloned": False, "reused": True}
         base.mkdir(parents=True, exist_ok=True)
         completed = subprocess.run(
@@ -1406,6 +1436,8 @@ def run_dsi(
     output_dir: str | Path | None = None,
     cache_dir: str | Path | None = None,
     allow_clone: bool = False,
+    approval_id: str = "",
+    trust_project: str | Path | None = None,
     clone_dir: str | Path | None = None,
     render_svg: bool = False,
     max_files: int | None = None,
@@ -1413,7 +1445,7 @@ def run_dsi(
     mode_norm = str(mode or "full").lower().strip()
     if mode_norm not in DSI_MODES:
         raise ValueError(f"Unsupported DSI mode: {mode}. Expected one of {', '.join(DSI_MODES)}.")
-    acquired = acquire_source(source, clone_dir=clone_dir, allow_clone=allow_clone)
+    acquired = acquire_source(source, clone_dir=clone_dir, allow_clone=allow_clone, approval_id=approval_id, trust_project=trust_project)
     if not acquired.get("ok"):
         return {"ok": False, "domain": "DSI", "mode": mode_norm, "acquisition": acquired, "limitations": ["Remote source was not cloned; explicit approval is required."]}
     src_path = Path(acquired["path"]).resolve()

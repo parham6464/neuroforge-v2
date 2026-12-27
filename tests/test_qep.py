@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from neuroforge import qep
@@ -153,23 +154,29 @@ def test_qep_test_c_dependencies_cycles_and_premature_completion(tmp_path: Path)
         assert b[tid]["state"] == "BLOCKED" and b[tid]["blocked_reason"] == "dependency_cycle" and b[tid]["batch"] is None
     assert b["Z"]["state"] == "BLOCKED" and b["Z"]["blocked_reason"] == "blocked_by_dependency_cycle" and b["Z"]["batch"] is None
     assert any("NOPE" in e for e in bad["dependency_errors"])
-    assert b["W"]["batch"] is not None, "independent valid task still runs even when other deps are invalid"
+    assert b["W"]["state"] == "BLOCKED" and b["W"]["batch"] is None, "a task with an unresolved dependency must never be scheduled"
 
     # execution: downstream cannot be implemented/verified before dependency is verified
     started = qep.start_execution(proj, tasks, capacity=2, request="build schema→api→tests")
     assert started["ok"] is True and started["summary"]["total"] == 3 and started["summary"]["verified"] == 0
     r = qep.update_task(proj, "B", "IMPLEMENTED", note="wrote endpoint", evidence=["api.py edited"])
     assert r["ok"] is False and "dependencies_not_verified" in r["error"] and r["pending_dependencies"] == ["A"]
+    assert qep.update_task(proj, "A", "IMPLEMENTED", evidence=["schema.py implemented"])["ok"]
     r = qep.update_task(proj, "A", "VERIFIED", evidence=["pytest tests/test_schema.py -q: 4 passed"], checks={"tests_pass": True})
     assert r["ok"] is True and r["state"] == "VERIFIED"
     r = qep.update_task(proj, "B", "IMPLEMENTED", note="wrote endpoint", evidence=["api.py edited"])
     assert r["ok"] is True and r["state"] == "IMPLEMENTED"
     r = qep.update_task(proj, "C", "VERIFIED", evidence=["tests ran"], checks={"tests_pass": True})
-    assert r["ok"] is False and r["pending_dependencies"] == ["B"]
+    assert r["ok"] is False and "invalid_transition" in r["error"]
     r = qep.update_task(proj, "B", "VERIFIED", evidence=["pytest tests/test_api.py -q: 7 passed"], checks={"tests_pass": True})
     assert r["ok"] is True
+    assert qep.update_task(proj, "C", "IMPLEMENTED", evidence=["integration tests prepared"])["ok"]
     r = qep.update_task(proj, "C", "VERIFIED", evidence=["pytest tests/test_integration.py -q: 3 passed"], checks={"tests_pass": True})
     assert r["ok"] is True and r["summary"]["all_tasks_verified"] is True and r["summary"]["verified"] == 3
+    # A verified upstream task cannot be silently reopened while verified dependents remain.
+    reopened = qep.update_task(proj, "A", "IMPLEMENTED", evidence=["new implementation"])
+    assert reopened["ok"] is False and "VERIFIED is terminal" in reopened["error"]
+    assert qep.execution_status(proj)["summary"]["all_tasks_verified"] is True
     st = qep.execution_status(proj)
     assert st["summary"]["all_tasks_verified"] is True and st["summary"]["claims_complete_without_evidence"] == []
     # zero task execution never reports all_tasks_verified
@@ -264,9 +271,12 @@ def test_qep_test_f_handoff_and_resume_preserve_context_and_reverify(tmp_path: P
         {"id": "E", "title": "Add API health endpoint", "files": ["e.py"]},
     ]
     qep.start_execution(proj, tasks, capacity=2, request="Ship the account security release")
+    assert qep.update_task(proj, "A", "IMPLEMENTED", evidence=["login.py changed"])["ok"]
     assert qep.update_task(proj, "A", "VERIFIED", evidence=["pytest tests/test_login.py: 5 passed"], checks={"tests_pass": True})["ok"]
     assert qep.update_task(proj, "B", "IMPLEMENTED", evidence=["audit.py written"], note="tests still pending")["ok"]
+    assert qep.update_task(proj, "D", "IMPLEMENTED", evidence=["session config implemented"])["ok"]
     assert qep.update_task(proj, "D", "VERIFIED", evidence=["pytest tests/test_session.py: 6 passed"], checks={"tests_pass": True})["ok"]
+    assert qep.update_task(proj, "E", "IMPLEMENTED", evidence=["health endpoint implemented"])["ok"]
     assert qep.update_task(proj, "E", "VERIFIED", evidence=["curl /health → 200"], checks={"http_200": True})["ok"]
     assert qep.update_task(proj, "C", "NOT_STARTED")["ok"]
     # no handoff yet
@@ -462,6 +472,9 @@ def test_qep_cli_mcp_planner_integration(tmp_path: Path) -> None:
     # update dependency before T1 → exit 1
     r = run_cli(["qep", "update", "--project", str(proj), "--task-id", "T2", "--state", "IMPLEMENTED", "--note", "started", "--json"])
     assert r.returncode == 1
+    # implementation must be recorded before verification
+    r = run_cli(["qep", "update", "--project", str(proj), "--task-id", "T1", "--state", "IMPLEMENTED", "--evidence", "login endpoint implemented", "--json"])
+    assert r.returncode == 0, r.stdout.decode("utf-8", "replace")
     # update T1 verified with evidence+checks → exit 0
     r = run_cli(["qep", "update", "--project", str(proj), "--task-id", "T1", "--state", "VERIFIED", "--evidence", "pytest tests/test_login.py: 4 passed", "--checks", '{"tests": true}', "--json"])
     assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
@@ -518,3 +531,48 @@ def test_qep_cli_mcp_planner_integration(tmp_path: Path) -> None:
     # different project task text gets its own contract (no cross-task leakage)
     plan2 = build_plan(proj, "Fix typo in README documentation", mode="task")
     assert plan2["blueprint"]["quality_contract"]["task_type"] == "docs" and plan2["blueprint"]["quality_contract"]["contract_fingerprint"] != plan["blueprint"]["quality_contract"]["contract_fingerprint"]
+
+
+def test_qep_refuses_to_overwrite_active_execution(tmp_path: Path) -> None:
+    project = tmp_path / "active-ledger"
+    project.mkdir()
+    first = qep.start_execution(project, [{"id": "A", "title": "Implement account endpoint"}], request="first")
+    assert first["ok"] is True
+    execution_id = first["execution_id"]
+    rejected = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
+    assert rejected["ok"] is False and "active_execution_exists" in rejected["error"]
+    assert qep.execution_status(project)["execution_id"] == execution_id
+    assert qep.update_task(project, "A", "IMPLEMENTED", evidence=["endpoint implementation committed"])["ok"]
+    rejected_again = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
+    assert rejected_again["ok"] is False and "active_execution_exists" in rejected_again["error"]
+    assert qep.update_task(project, "A", "IMPLEMENTED", evidence=["endpoint implemented"])["ok"]
+    assert qep.update_task(project, "A", "VERIFIED", evidence=["pytest: 1 passed"], checks={"tests_pass": True})["ok"]
+    next_execution = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
+    assert next_execution["ok"] is True and next_execution["execution_id"] != execution_id
+
+def test_qep_concurrent_task_updates_preserve_both_ledger_changes(tmp_path: Path) -> None:
+    project = tmp_path / "concurrent"
+    project.mkdir()
+    tasks = [
+        {"id": "A", "title": "Implement independent module A", "files": ["a.py"]},
+        {"id": "B", "title": "Implement independent module B", "files": ["b.py"]},
+    ]
+    assert qep.start_execution(project, tasks)["ok"] is True
+
+    def implement(task_id: str) -> dict:
+        return qep.update_task(
+            project, task_id, "IMPLEMENTED",
+            evidence=[f"{task_id}.py written"],
+            note=f"implemented {task_id}",
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(implement, ["A", "B"]))
+
+    assert all(result["ok"] for result in results)
+    status = qep.execution_status(project)
+    assert status["summary"]["states"]["IMPLEMENTED"] == 2
+    assert status["summary"]["not_started"] == []
+    ledger = json.loads((project / ".neuroforge" / "qep" / "execution.json").read_text(encoding="utf-8"))
+    assert all(ledger["tasks"][tid]["evidence"] for tid in ("A", "B"))
+

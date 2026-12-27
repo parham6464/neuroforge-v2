@@ -56,7 +56,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "verify": {
         "description": "Run real project checks and evaluate the Quality Gate. Only PASS is complete; evidence is saved under .neuroforge/evidence.",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "test_cmd": {"type": "string"}, "lint_cmd": {"type": "string"}, "url": {"type": "string"}, "label": {"type": "string"}, "auto_discover": {"type": "boolean"}, "pesm_baseline": {"type": "string", "description": "Optional PESM baseline label/path; adds a required scope_audit check."}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "test_cmd": {"type": "string"}, "lint_cmd": {"type": "string"}, "url": {"type": "string"}, "label": {"type": "string"}, "auto_discover": {"type": "boolean"}, "pesm_baseline": {"type": "string", "description": "Optional PESM baseline label/path; adds a required scope_audit check."}, "peig": {"type": "boolean", "description": "Run Product Experience Intelligence readiness audit as part of the Quality Gate."}}},
     },
     "dsi": {
         "description": "Deep Source Intelligence: static evidence-backed source inventory, AST/lexical structure and relationship graphs, architecture reconstruction, full feature catalog/evaluation, target mapping and transfer plan. Never executes source code; remote clone requires explicit allow_clone.",
@@ -243,6 +243,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
             url=args.get("url"),
             auto_discover=bool(args.get("auto_discover")),
             pesm_baseline=args.get("pesm_baseline"),
+            peig=bool(args.get("peig")),
         )
     if name == "dsi":
         project_path = Path(project).expanduser().resolve()
@@ -251,7 +252,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
             return {"ok": False, "error": "dsi requires a local source path or Git URL."}
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", source.rstrip("/\\").replace("\\", "/").split("/")[-1].removesuffix(".git")) or "source"
         out_dir = args.get("output_dir") or str(project_path / ".neuroforge" / "dsi" / slug)
-        return dsi.run_dsi(source, target=args.get("target"), mode=str(args.get("mode") or "full"), select=args.get("select") or [], output_dir=out_dir, allow_clone=bool(args.get("allow_clone")))
+        return dsi.run_dsi(source, target=args.get("target"), mode=str(args.get("mode") or "full"), select=args.get("select") or [], output_dir=out_dir, allow_clone=bool(args.get("allow_clone")), approval_id=str(args.get("approval_id") or ""), trust_project=project_path)
     if name == "pesm":
         action = str(args.get("action") or "scope")
         if action == "baseline":
@@ -381,7 +382,12 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         if action == "scan-content":
             return trust.scan_untrusted_content(str(args.get("content") or ""), source="mcp")
         if action == "approve":
-            return trust.approve(project, str(args.get("request_id") or ""), approved_by=str(args.get("approved_by") or ""), note=str(args.get("note") or ""), acknowledge_critical=bool(args.get("acknowledge_critical")))
+            return {
+                "ok": False,
+                "domain": "Trust",
+                "error": "MCP arguments cannot authenticate a human owner. Record approvals only through the interactive local CLI confirmation flow.",
+                "approval_recorded": False,
+            }
         if action == "audit-log":
             return trust.audit_log(project, int(args.get("limit") or 50))
         return trust.security_posture(project)

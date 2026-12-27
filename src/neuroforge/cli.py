@@ -326,7 +326,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--select", action="append", default=[], help="Feature id(s) for transfer plan (repeat or comma-separate)")
     p.add_argument("--out", "--output-dir", dest="out")
     p.add_argument("--cache-dir")
-    p.add_argument("--allow-clone", action="store_true", help="Explicit approval to clone a remote Git URL")
+    p.add_argument("--allow-clone", action="store_true", help="Permit a remote clone attempt; a matching Trust approval is still required")
+    p.add_argument("--approval-id", default="", help="Exact Trust request fingerprint approved by the local owner")
     p.add_argument("--clone-dir")
     p.add_argument("--render-svg", action="store_true")
     p.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
@@ -860,6 +861,8 @@ def main(argv: list[str] | None = None) -> int:
                 output_dir=out_dir,
                 cache_dir=args.cache_dir,
                 allow_clone=bool(args.allow_clone),
+                approval_id=args.approval_id,
+                trust_project=project,
                 clone_dir=args.clone_dir,
                 render_svg=bool(args.render_svg),
             )
@@ -1147,7 +1150,10 @@ def main(argv: list[str] | None = None) -> int:
                 payload = trust.scan_untrusted_content(content, source=args.content_file or "inline")
                 human = f"Untrusted content: suspicious={payload['suspicious']} signals={len(payload['signals'])} executable_instructions=false"
             elif args.action == "approve":
-                payload = trust.approve(project, args.request_id, approved_by=args.approved_by, note=args.note, acknowledge_critical=bool(args.acknowledge_critical))
+                payload = trust.approve(
+                    project, args.request_id, approved_by=args.approved_by,
+                    note=args.note, acknowledge_critical=bool(args.acknowledge_critical),
+                )
                 human = f"Trust approval recorded for {args.request_id}" if payload.get("ok") else f"Trust approval rejected: {payload.get('error')}"
             elif args.action == "audit-log":
                 payload = trust.audit_log(project, args.limit)

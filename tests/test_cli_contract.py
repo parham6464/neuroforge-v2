@@ -57,7 +57,7 @@ def test_init_creates_neurocode_and_neuroforge_without_overwriting_memory(tmp_pa
     second = json_cli(["init", "--project", str(proj), "--json"])
     assert ".neurocode" in second["existing"]
     assert Path(added["path"]).is_file()
-    found = json_cli(["memory", "search", "--project", str(proj), "SQLite", "--json"])
+    found = json_cli(["memory", "search", "SQLite", "--project", str(proj), "--json"])
     assert found["count"] == 1 and "SQLite" in found["items"][0]["title"]
 
 
@@ -134,6 +134,34 @@ def test_security_findings_block_quality_gate(tmp_path: Path) -> None:
     verified = json_cli(["verify", "--project", str(proj), "--label", "sec", "--test-cmd", "exit 0", "--json"], expect=1)
     assert verified["status"] == "FAIL"
     assert any(c["name"] == "static_security_scan" and c["status"] == "failed" for c in verified["checks"])
+
+
+def test_verify_blocks_private_url_smoke_targets(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "verify-private-url")
+    result = json_cli([
+        "verify", "--project", str(project), "--label", "private-url",
+        "--test-cmd", "exit 0", "--url", "http://127.0.0.1:1/", "--json",
+    ], expect=2)
+
+    assert result["status"] == "INCOMPLETE"
+    url_check = next(check for check in result["checks"] if check["name"] == "url_smoke")
+    assert url_check["status"] == "blocked"
+    assert "non-public" in url_check["reason"]
+
+
+def test_verify_blocks_secret_exposing_commands_before_execution(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "verify-trust")
+    (project / ".env").write_text("API_KEY=do-not-copy\\n", encoding="utf-8")
+
+    result = json_cli([
+        "verify", "--project", str(project), "--label", "trust-block",
+        "--test-cmd", "cat .env > leaked.txt", "--json",
+    ], expect=2)
+
+    assert result["status"] == "INCOMPLETE"
+    assert result["commands"]["tests"]["status"] == "blocked"
+    assert result["commands"]["tests"]["trust_decision"]["decision"] == "require_approval"
+    assert not (project / "leaked.txt").exists()
 
 
 def test_quality_gate_pass_fail_incomplete_and_evidence(tmp_path: Path) -> None:

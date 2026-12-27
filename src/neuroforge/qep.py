@@ -27,7 +27,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import threading
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +42,10 @@ QEP_PRINCIPLE_EN = "Treat every task as if it were the only task in the project.
 QEP_MODES = ["principle", "contract", "delegate", "plan", "start", "update", "status", "drift", "handoff", "resume", "review", "report"]
 
 COMPLETION_STATES = ["NOT_STARTED", "INVESTIGATING", "PLANNED", "IMPLEMENTING", "IMPLEMENTED", "VERIFYING", "VERIFIED", "BLOCKED", "PARTIALLY_COMPLETED", "FAILED"]
+
+# Windows byte-range locks are process-scoped; this guard also serializes threads
+# within one interpreter before acquiring the cross-process OS lock.
+_EXECUTION_THREAD_LOCK = threading.RLock()
 STATE_MEANING = {
     "NOT_STARTED": "No work begun; acceptance criteria and contract remain attached.",
     "INVESTIGATING": "Reading source/tests/patterns before deciding; investigations are recorded.",
@@ -272,6 +280,7 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
 
     planned: list[dict[str, Any]] = []
     dep_errors: list[str] = []
+    invalid_dependency_tasks: set[str] = set()
     for t in normalized:
         raw_deps = t.get("depends_on") or t.get("dependencies") or []
         if isinstance(raw_deps, (str, int)):
@@ -283,16 +292,20 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
                     deps.append(normalized[d - 1]["id"])
                 elif 1 <= d <= len(tasks):
                     dep_errors.append(f"{t['id']}: dependency index {d} points to a skipped/invalid task")
+                    invalid_dependency_tasks.add(t["id"])
                 else:
                     dep_errors.append(f"{t['id']}: dependency index {d} out of range")
+                    invalid_dependency_tasks.add(t["id"])
             else:
                 ds = str(d)
                 if ds in id_set:
                     deps.append(ds)
                 else:
                     dep_errors.append(f"{t['id']}: unknown dependency '{ds}'")
+                    invalid_dependency_tasks.add(t["id"])
         if t["id"] in deps:
             dep_errors.append(f"{t['id']}: task cannot depend on itself")
+            invalid_dependency_tasks.add(t["id"])
         files = sorted({str(f).replace("\\", "/") for f in (t.get("files") or []) if str(f).strip()})
         resources = sorted({str(r) for r in (t.get("resources") or []) if str(r).strip()})
         acceptance = [str(a).strip() for a in (t.get("acceptance") or t.get("acceptance_criteria") or []) if str(a).strip()]
@@ -306,6 +319,10 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
         })
 
     by_id = {t["id"]: t for t in planned}
+    # Invalid or unresolved dependencies are hard blockers, never silently treated as absent.
+    for tid in invalid_dependency_tasks:
+        by_id[tid]["state"] = "BLOCKED"
+        by_id[tid]["blocked_reason"] = "invalid_dependency"
     # --- cycle detection (Kahn) ---
     indeg = {t["id"]: len([d for d in t["depends_on"] if d in by_id]) for t in planned}
     children: dict[str, list[str]] = {t["id"]: [] for t in planned}
@@ -451,17 +468,79 @@ def _read_execution(project: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) and data.get("schema") == "qep-execution/v1" else None
 
 
+@contextmanager
+def _execution_lock(project: Path):
+    """Serialize QEP read-modify-write transactions across processes and platforms."""
+    directory = _qep_dir(project)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / ".execution.lock"
+    with lock_path.open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"\\0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _write_execution(project: Path, execution: dict[str, Any]) -> None:
-    write_json(_qep_dir(project) / "execution.json", execution)
+    # Replace the ledger atomically so a process crash cannot leave truncated JSON.
+    ledger = _qep_dir(project) / "execution.json"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    temporary = ledger.with_name(f".{ledger.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(execution, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(ledger)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
-def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | None = 2, request: str = "") -> dict[str, Any]:
+def _start_execution_unlocked(project: str | Path, tasks: list[Any], *, capacity: int | None = 2, request: str = "") -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     plan = plan_workload(tasks, capacity=capacity)
     if not plan.get("ok"):
         return plan
+    existing = _read_execution(project)
+    if existing and any(t.get("state") != "VERIFIED" for t in existing.get("tasks", {}).values()):
+        if existing.get("paused"):
+            previous_tasks = existing.get("tasks", {})
+            planned_tasks = {t["id"]: t for t in plan["tasks"]}
+            same_plan = set(previous_tasks) == set(planned_tasks) and all(
+                previous_tasks[tid].get("contract_fingerprint") == planned_tasks[tid].get("contract_fingerprint")
+                and previous_tasks[tid].get("depends_on", []) == planned_tasks[tid].get("depends_on", [])
+                and previous_tasks[tid].get("files", []) == planned_tasks[tid].get("files", [])
+                for tid in previous_tasks
+            )
+            if same_plan:
+                existing["capacity"] = plan["capacity"]
+                existing["paused"] = plan["paused"]
+                existing["plan"] = {k: plan[k] for k in ("task_count", "capacity", "effective_parallelism", "paused", "pause_reason", "batches", "cycles", "dependency_errors", "scheduling_rules", "workload_invariant")}
+                for tid, planned_task in planned_tasks.items():
+                    existing["tasks"][tid]["batch"] = planned_task["batch"]
+                _write_execution(project, existing)
+                return {"ok": True, "domain": "QEP", "action": "resume", "execution_id": existing["execution_id"], "paused": existing["paused"], "summary": _summary(existing), "path": str(_qep_dir(project) / "execution.json"), "batches": plan["batches"], "task_ids": list(planned_tasks)}
+        return {"ok": False, "domain": "QEP", "error": "active_execution_exists: resume or explicitly resolve the current execution before starting another.", "execution_id": existing.get("execution_id"), "summary": _summary(existing)}
     execution = {
-        "schema": "qep-execution/v1", "execution_id": "qep-" + hashlib.sha256((str(project) + now() + str(len(plan["tasks"]))).encode("utf-8")).hexdigest()[:10],
+        "schema": "qep-execution/v1", "execution_id": "qep-" + uuid.uuid4().hex,
         "created_at": now(), "project": str(project), "request": clip(request, 600), "capacity": plan["capacity"], "paused": plan["paused"],
         "plan": {k: plan[k] for k in ("task_count", "capacity", "effective_parallelism", "paused", "pause_reason", "batches", "cycles", "dependency_errors", "scheduling_rules", "workload_invariant")},
         "tasks": {
@@ -475,6 +554,12 @@ def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | No
     }
     _write_execution(project, execution)
     return {"ok": True, "domain": "QEP", "action": "start", "execution_id": execution["execution_id"], "paused": execution["paused"], "summary": _summary(execution), "path": str(_qep_dir(project) / "execution.json"), "batches": plan["batches"], "task_ids": [t["id"] for t in plan["tasks"]]}
+
+
+def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | None = 2, request: str = "") -> dict[str, Any]:
+    project_path = Path(project).expanduser().resolve()
+    with _EXECUTION_THREAD_LOCK, _execution_lock(project_path):
+        return _start_execution_unlocked(project_path, tasks, capacity=capacity, request=request)
 
 
 def _summary(execution: dict[str, Any]) -> dict[str, Any]:
@@ -501,7 +586,7 @@ def _deps_verified(execution: dict[str, Any], tid: str) -> tuple[bool, list[str]
     return (not missing), missing
 
 
-def update_task(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
+def _update_task_unlocked(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
     if execution is None:
@@ -513,6 +598,14 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
         return {"ok": False, "domain": "QEP", "error": f"invalid_state: {state}", "allowed_states": COMPLETION_STATES}
     t = execution["tasks"][tid]
     prev = t["state"]
+    if prev == "VERIFIED" and state != "VERIFIED":
+        return {
+            "ok": False,
+            "domain": "QEP",
+            "error": "invalid_transition: VERIFIED is terminal in this execution; start a new execution for changed work so dependent verification cannot become stale.",
+            "task_id": tid,
+            "state": prev,
+        }
     if isinstance(evidence, str):
         evidence_list: list[Any] = [evidence] if evidence.strip() else []
     else:
@@ -523,9 +616,11 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
 
     # --- completion integrity rules ---
     if state == "VERIFIED":
+        if prev not in {"IMPLEMENTED", "VERIFYING", "PARTIALLY_COMPLETED"}:
+            return {"ok": False, "domain": "QEP", "error": "invalid_transition: VERIFIED requires an implemented or verifying task.", "task_id": tid, "state": prev}
         if not evidence_list:
             return {"ok": False, "domain": "QEP", "error": "evidence_required: VERIFIED requires recorded evidence (actual test/check/runtime observation).", "task_id": tid, "state": prev, "rule": "implemented_is_not_verified"}
-        failed_checks = [k for k, v in checks.items() if v is False]
+        failed_checks = [k for k, v in checks.items() if v is not True]
         if failed_checks:
             # verification was attempted and failed → keep the task not verified, record failure evidence
             t["evidence"] = t.get("evidence", []) + [{"type": "verification_failure", "detail": e if isinstance(e, str) else json.dumps(e, ensure_ascii=False), "at": now()} for e in evidence_list]
@@ -537,7 +632,7 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
             _write_execution(project, execution)
             return {"ok": False, "domain": "QEP", "error": "verification_checks_failed: task is NOT verified.", "failed_checks": failed_checks, "task_id": tid, "state": t["state"], "recorded_failure": True}
         if not checks:
-            return {"ok": False, "domain": "QEP", "error": "checks_required: VERIFIED requires passing acceptance checks (checks map), not just a claim.", "task_id": tid, "state": prev}
+            return {"ok": False, "domain": "QEP", "error": "checks_required: VERIFIED requires at least one explicit passing check.", "task_id": tid, "state": prev}
         ok_deps, missing = _deps_verified(execution, tid)
         if not ok_deps:
             return {"ok": False, "domain": "QEP", "error": "dependencies_not_verified: downstream work cannot be marked VERIFIED before its dependencies.", "pending_dependencies": missing, "task_id": tid, "state": prev}
@@ -564,6 +659,15 @@ def update_task(project: str | Path, task_id: str, state: str, *, evidence: list
     t["history"].append({"at": now(), "from": prev, "to": state, "note": note, "agent": agent})
     _write_execution(project, execution)
     return {"ok": True, "domain": "QEP", "task_id": tid, "from": prev, "state": state, "summary": _summary(execution)}
+
+
+def update_task(project: str | Path, task_id: str, state: str, *, evidence: list[Any] | str | None = None, checks: dict[str, bool] | None = None, note: str = "", agent: str = "", blockers: list[str] | None = None) -> dict[str, Any]:
+    project_path = Path(project).expanduser().resolve()
+    with _execution_lock(project_path):
+        return _update_task_unlocked(
+            project_path, task_id, state, evidence=evidence, checks=checks,
+            note=note, agent=agent, blockers=blockers,
+        )
 
 
 def execution_status(project: str | Path) -> dict[str, Any]:
@@ -747,7 +851,7 @@ def create_handoff(project: str | Path, *, objective: str = "", decisions: list[
     return {"ok": True, "domain": "QEP", "action": "handoff", "handoff": handoff, "artifacts": {"json": str(out_dir / "handoff.json"), "markdown": str(out_dir / "handoff.md")}}
 
 
-def resume_from_handoff(project: str | Path) -> dict[str, Any]:
+def _resume_from_handoff_unlocked(project: str | Path) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     handoff = read_json(_qep_dir(project) / "handoff.json", None)
     if not isinstance(handoff, dict) or handoff.get("schema") != "qep-handoff/v1":
@@ -811,6 +915,12 @@ def resume_from_handoff(project: str | Path) -> dict[str, Any]:
         "verified_claims_are_not_proof": True, "execution_updated": bool(execution is not None and downgraded),
         "resume_instructions": handoff.get("resume_instructions", []),
     }
+
+
+def resume_from_handoff(project: str | Path) -> dict[str, Any]:
+    project_path = Path(project).expanduser().resolve()
+    with _execution_lock(project_path):
+        return _resume_from_handoff_unlocked(project_path)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -917,7 +1027,15 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                 continue
             if not apply or tid not in execution["tasks"]:
                 continue
-            res = update_task(project, tid, a["claimed_state"], evidence=a["evidence"], checks=a["checks"] or None, note=a["notes"] or f"agent output from {a['agent']}", agent=a["agent"])
+            note_text = a["notes"] or f"agent output from {a['agent']}"
+            current_state = execution["tasks"][tid]["state"]
+            if a["claimed_state"] == "VERIFIED" and current_state == "NOT_STARTED":
+                implemented = update_task(project, tid, "IMPLEMENTED", evidence=a["evidence"], note=f"integration accepted implementation: {note_text}", agent=a["agent"])
+                if not implemented.get("ok"):
+                    apply_errors.append({"task_id": tid, "error": implemented.get("error")})
+                    continue
+                execution = _read_execution(project) or execution
+            res = update_task(project, tid, a["claimed_state"], evidence=a["evidence"], checks=a["checks"] or None, note=note_text, agent=a["agent"])
             if res.get("ok"):
                 applied.append({"task_id": tid, "state": a["claimed_state"]})
                 execution = _read_execution(project) or execution

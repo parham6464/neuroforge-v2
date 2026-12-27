@@ -59,7 +59,7 @@ def is_test_path(rel: str) -> bool:
 def iter_project_files(project: Path) -> list[Path]:
     found: list[Path] = []
     for root, dirs, files in os.walk(project):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and (not d.startswith(".") or d in {".github", ".gitlab"}))
         for name in sorted(files):
             path = Path(root) / name
             try:

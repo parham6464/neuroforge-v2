@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -11,8 +13,9 @@ import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
-from . import __version__
+from . import __version__, trust
 from .security import security_scan
 
 DEFAULT_TIMEOUT = 300
@@ -37,8 +40,24 @@ def _preview(text: str, limit: int = 2200) -> str:
     return clean if len(clean) <= limit else clean[-limit:]
 
 
-def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
+def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT, *, project: Path) -> dict[str, Any]:
     started = time.perf_counter()
+    decision = trust.evaluate(
+        project,
+        actor="ai_agent",
+        tool="test.run",
+        action="run verification command",
+        command=command,
+    )
+    if not decision.get("allowed"):
+        return {
+            "status": "blocked",
+            "exit_code": None,
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+            "stdout_preview": "",
+            "stderr_preview": "Command was not executed because the NeuroForge Trust policy did not allow it.",
+            "trust_decision": decision,
+        }
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
@@ -53,6 +72,7 @@ def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> dic
             "duration_ms": duration_ms,
             "stdout_preview": _preview(stdout),
             "stderr_preview": _preview(stderr),
+            "trust_decision": decision,
         }
     except subprocess.TimeoutExpired as exc:
         duration_ms = int((time.perf_counter() - started) * 1000)
@@ -64,6 +84,7 @@ def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> dic
             "duration_ms": duration_ms,
             "stdout_preview": _preview(out),
             "stderr_preview": _preview((err + f"\nTimed out after {timeout}s").strip()),
+            "trust_decision": decision,
         }
     except OSError as exc:
         return {
@@ -72,6 +93,7 @@ def _run_command(command: str, cwd: Path, timeout: int = DEFAULT_TIMEOUT) -> dic
             "duration_ms": int((time.perf_counter() - started) * 1000),
             "stdout_preview": "",
             "stderr_preview": f"Could not start command: {type(exc).__name__}: {exc}",
+            "trust_decision": decision,
         }
 
 
@@ -92,13 +114,53 @@ def _discover_test_command(project: Path) -> str | None:
     return None
 
 
-def _check_url(url: str, timeout: int = 20) -> dict[str, Any]:
+def _validate_public_url(url: str) -> tuple[bool, str]:
+    """Reject loopback/private/link-local destinations, including DNS answers."""
+    try:
+        parsed = urlsplit(str(url or ""))
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            return False, "URL must be an absolute HTTP(S) URL with a hostname."
+        if parsed.username or parsed.password:
+            return False, "URLs containing embedded credentials are not allowed."
+        host = parsed.hostname.rstrip(".").lower()
+        if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".test")):
+            return False, "Local or internal hostnames are not allowed in URL smoke checks."
+        try:
+            addresses = [ipaddress.ip_address(host)]
+        except ValueError:
+            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme.lower() == "https" else 80), type=socket.SOCK_STREAM)
+            addresses = list({ipaddress.ip_address(info[4][0]) for info in infos})
+        if not addresses:
+            return False, "Hostname did not resolve to a public address."
+        if any(not address.is_global for address in addresses):
+            return False, "Private, loopback, link-local or otherwise non-public destinations are blocked."
+        return True, ""
+    except (OSError, ValueError) as exc:
+        return False, f"Could not validate public URL destination: {type(exc).__name__}"
+
+
+class _PublicRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        allowed, reason = _validate_public_url(newurl)
+        if not allowed:
+            raise urllib.error.URLError(f"Redirect blocked: {reason}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _check_url(url: str, timeout: int = 20, *, project: Path) -> dict[str, Any]:
     started = time.perf_counter()
     if not re.match(r"^https?://", url or "", re.I):
         return {"status": "failed", "reason": "URL must start with http:// or https://", "duration_ms": 0}
+    allowed, reason = _validate_public_url(url)
+    if not allowed:
+        return {"status": "blocked", "reason": reason, "duration_ms": int((time.perf_counter() - started) * 1000)}
+    decision = trust.evaluate(project, actor="ai_agent", tool="network.http", action="GET URL smoke check", network=url)
+    if not decision.get("allowed"):
+        return {"status": "blocked", "reason": "URL smoke check blocked by NeuroForge Trust policy.", "trust_decision": decision, "duration_ms": int((time.perf_counter() - started) * 1000)}
     request = urllib.request.Request(url, headers={"User-Agent": "NeuroForge-v2-QualityGate/2.0"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        opener = urllib.request.build_opener(_PublicRedirectHandler())
+        with opener.open(request, timeout=timeout) as response:
             body = response.read(400_000)
             code = int(getattr(response, "status", 0) or response.getcode() or 0)
             content_type = str(response.headers.get("Content-Type") or "")
@@ -149,7 +211,7 @@ def run_verify(
     if not effective_test and auto_discover:
         effective_test = _discover_test_command(project) or ""
     if effective_test:
-        result = _run_command(effective_test, project, timeout=timeout)
+        result = _run_command(effective_test, project, timeout=timeout, project=project)
         checks.append({"name": "tests", "required": True, "status": result["status"], "command": effective_test, "exit_code": result["exit_code"], "duration_ms": result["duration_ms"], "reason": "tests passed" if result["status"] == "passed" else "test command failed"})
         commands["tests"] = {"command": effective_test, **result}
     else:
@@ -157,12 +219,12 @@ def run_verify(
 
     if (lint_cmd or "").strip():
         lint_command = str(lint_cmd).strip()
-        result = _run_command(lint_command, project, timeout=timeout)
+        result = _run_command(lint_command, project, timeout=timeout, project=project)
         checks.append({"name": "lint", "required": True, "status": result["status"], "command": lint_command, "exit_code": result["exit_code"], "duration_ms": result["duration_ms"], "reason": "lint passed" if result["status"] == "passed" else "lint command failed"})
         commands["lint"] = {"command": lint_command, **result}
 
     if (url or "").strip():
-        url_result = _check_url(str(url).strip())
+        url_result = _check_url(str(url).strip(), project=project)
         checks.append({"name": "url_smoke", "required": True, **url_result})
         commands["url_smoke"] = url_result
 
