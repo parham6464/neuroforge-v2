@@ -134,6 +134,38 @@ def test_dsi_inventory_structure_graphs_architecture_and_artifacts(tmp_path: Pat
     assert saved_catalog["total_features"] == len(bundle["features"])
 
 
+def test_dsi_rejects_artifact_and_cache_paths_inside_source_or_target(tmp_path: Path) -> None:
+    from neuroforge import dsi
+
+    source = make_source_repo(tmp_path / "source")
+    target = tmp_path / "target"
+    target.mkdir()
+    source_files_before = sorted(path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file())
+
+    source_output = dsi.run_dsi(source, output_dir=source)
+    assert source_output["ok"] is False and source_output["error"] == "unsafe_output_path"
+    assert not (source / "SOURCE_INVENTORY.json").exists()
+
+    nested_source_output = dsi.run_dsi(source, output_dir=source / "reports")
+    assert nested_source_output["ok"] is False and nested_source_output["error"] == "unsafe_output_path"
+    assert not (source / "reports").exists()
+
+    target_output = dsi.run_dsi(source, target=target, output_dir=target / "dsi")
+    assert target_output["ok"] is False and target_output["error"] == "unsafe_output_path"
+    assert not (target / "dsi").exists()
+
+    source_cache = dsi.run_dsi(source, cache_dir=source / ".cache")
+    assert source_cache["ok"] is False and source_cache["error"] == "unsafe_output_path"
+    assert not (source / ".cache").exists()
+
+    target_cache = dsi.run_dsi(source, target=target, cache_dir=target / ".dsi-cache")
+    assert target_cache["ok"] is False and target_cache["error"] == "unsafe_output_path"
+    assert not (target / ".dsi-cache").exists()
+
+    source_files_after = sorted(path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file())
+    assert source_files_after == source_files_before
+
+
 def test_dsi_broad_feature_discovery_evaluation_and_documentation_claims(tmp_path: Path) -> None:
     from neuroforge import dsi
 
@@ -306,6 +338,30 @@ def test_dsi_multilanguage_large_repo_security_and_clone_boundary(tmp_path: Path
     )
     assert needs_trust["ok"] is False and needs_trust["status"] == "approval_required"
     assert needs_trust["request_id"] and needs_trust["trust_decision"]["risk"] == "HIGH"
+    expected_clone = dsi._clone_destination("https://github.com/example/demo.git", tmp_path / "clones")
+    assert needs_trust["trust_decision"]["path"] == expected_clone.relative_to(tmp_path).as_posix()
+    assert not (tmp_path / "clones").exists()
+
+    other_destination = dsi.acquire_source(
+        "https://github.com/example/demo.git",
+        clone_dir=str(tmp_path / "other-clones"),
+        allow_clone=True,
+        trust_project=tmp_path,
+    )
+    assert other_destination["request_id"] != needs_trust["request_id"]
+    assert not (tmp_path / "other-clones").exists()
+
+    target = tmp_path / "target"
+    target.mkdir()
+    blocked_clone = dsi.run_dsi(
+        "https://github.com/example/demo.git",
+        target=target,
+        allow_clone=True,
+        clone_dir=target / "sources",
+        trust_project=tmp_path,
+    )
+    assert blocked_clone["ok"] is False and blocked_clone["error"] == "unsafe_output_path"
+    assert not (target / "sources").exists()
     assert not (tmp_path / "clones").exists()
 
 
@@ -321,3 +377,12 @@ def test_dsi_cli_json_and_project_configuration(tmp_path: Path) -> None:
     assert payload["ok"] is True and payload["domain"] == "DSI"
     assert payload["inventory"]["file_count"] >= 9
     assert Path(payload["artifacts"]["markdown"]["SOURCE_INVENTORY"]).is_file()
+
+    default_output = run_cli([
+        "dsi", "--project", str(source), "--source", str(source), "--mode", "understand", "--json",
+    ])
+    assert default_output.returncode == 0, default_output.stderr.decode("utf-8", "replace")
+    default_payload = json.loads(default_output.stdout.decode("utf-8"))
+    default_artifact = Path(default_payload["artifacts"]["markdown"]["SOURCE_INVENTORY"]).resolve()
+    assert default_artifact.is_file()
+    assert not default_artifact.is_relative_to(source.resolve())

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -853,7 +854,10 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 raw_source = str(args.source).rstrip("/\\")
                 slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", raw_source.replace("\\", "/").split("/")[-1].removesuffix(".git")) or "source"
-                out_dir = str(project / ".neuroforge" / "dsi" / slug)
+                project_id = hashlib.sha256(str(project.resolve()).encode("utf-8")).hexdigest()[:12]
+                source_id = hashlib.sha256(str(args.source).encode("utf-8")).hexdigest()[:10]
+                project_name = project.name or "workspace"
+                out_dir = str(Path.home() / ".neuroforge" / "dsi" / f"{project_name}-{project_id}" / f"{slug}-{source_id}")
             payload = dsi.run_dsi(
                 args.source,
                 target=args.target,
