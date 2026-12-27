@@ -1147,9 +1147,8 @@ def main(argv: list[str] | None = None) -> int:
                 payload = trust.scan_untrusted_content(content, source=args.content_file or "inline")
                 human = f"Untrusted content: suspicious={payload['suspicious']} signals={len(payload['signals'])} executable_instructions=false"
             elif args.action == "approve":
-                confirmation = input(f"\nTo confirm this exact Trust approval, type APPROVE {args.request_id}: ").strip() if sys.stdin.isatty() else ""
                 payload = trust.approve(
-                    project, args.request_id, approved_by=args.approved_by, confirmation=confirmation,
+                    project, args.request_id, approved_by=args.approved_by,
                     note=args.note, acknowledge_critical=bool(args.acknowledge_critical),
                 )
                 human = f"Trust approval recorded for {args.request_id}" if payload.get("ok") else f"Trust approval rejected: {payload.get('error')}"
