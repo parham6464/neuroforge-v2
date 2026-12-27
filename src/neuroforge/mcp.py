@@ -131,7 +131,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["status", "identity", "log", "checkpoint", "restore"]}, "message": {"type": "string"}, "ref": {"type": "string"}, "confirm": {"type": "boolean"}, "approval_id": {"type": "string"}, "keep_backup": {"type": "boolean"}, "allow_empty": {"type": "boolean"}, "limit": {"type": "integer"}}},
     },
     "observe": {
-        "description": "Engineering Observability & Evaluation: append-only evidence ledger, verification evaluation (VERIFIED/PARTIALLY_VERIFIED/UNVERIFIED/FAILED), failure-pattern detection, false-completion checks and timeline reconstruction.",
+        "description": "Engineering Observability & Evaluation: append-only evidence ledger, verification evaluation (VERIFIED/PARTIALLY_VERIFIED/UNVERIFIED/FAILED), failure-pattern detection, false-completion checks and timeline reconstruction. Only neuroforge verify runner output is trusted execution evidence; generic record cannot forge reserved verify.result or claim events.",
         "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["evaluate", "patterns", "replay", "report", "decision", "attempt", "claim", "record"]}, "run_id": {"type": "string"}, "decision": {"type": "string"}, "assumptions": {"type": "array", "items": {"type": "string"}}, "evidence": {"type": "array", "items": {"type": "string"}}, "task": {"type": "string"}, "approach": {"type": "string"}, "outcome": {"type": "string"}, "family": {"type": "string"}, "claim": {"type": "string"}, "verified": {"type": "boolean"}, "kind": {"type": "string"}, "data": {"type": "object"}}},
     },
     "trust": {
