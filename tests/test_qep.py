@@ -258,6 +258,36 @@ def test_qep_test_e_partial_and_failed_verification_never_verified(tmp_path: Pat
     assert qep.update_task(proj, "NOPE", "VERIFIED", evidence="x", checks={"a": True})["ok"] is False
 
 
+def test_qep_verification_must_resolve_all_previous_failed_checks(tmp_path: Path) -> None:
+    project = tmp_path / "stale-checks"
+    project.mkdir()
+    qep.start_execution(project, [{"id": "A", "title": "Implement and verify the export flow"}])
+    assert qep.update_task(project, "A", "IMPLEMENTED", evidence=["implementation complete"])["ok"]
+
+    failed = qep.update_task(
+        project, "A", "VERIFIED",
+        evidence=["initial verification failed"],
+        checks={"pytest": False, "schema": False},
+    )
+    assert failed["ok"] is False and set(failed["failed_checks"]) == {"pytest", "schema"}
+
+    partial_retry = qep.update_task(
+        project, "A", "VERIFIED",
+        evidence=["pytest rerun passed"],
+        checks={"pytest": True},
+    )
+    assert partial_retry["ok"] is False
+    assert partial_retry["failed_checks"] == ["schema"]
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "PARTIALLY_COMPLETED"
+
+    complete_retry = qep.update_task(
+        project, "A", "VERIFIED",
+        evidence=["pytest and schema checks rerun and passed"],
+        checks={"pytest": True, "schema": True},
+    )
+    assert complete_retry["ok"] is True and complete_retry["state"] == "VERIFIED"
+
+
 def test_qep_test_f_handoff_and_resume_preserve_context_and_reverify(tmp_path: Path) -> None:
     proj = tmp_path / "ctx"
     proj.mkdir()
