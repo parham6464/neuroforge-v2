@@ -562,3 +562,15 @@ def test_verify_evidence_files_do_not_collide_for_repeated_labels(tmp_path: Path
     second = run_verify(project, label="same-label", test_cmd="exit 0", skip_security=True)
     assert first["evidence_file"] != second["evidence_file"]
     assert Path(first["evidence_file"]).is_file() and Path(second["evidence_file"]).is_file()
+
+
+def test_observability_replay_uses_ledger_order_when_timestamps_match(tmp_path: Path, monkeypatch) -> None:
+    project = make_project(tmp_path / "obs-replay-order")
+    monkeypatch.setattr(observability, "now", lambda: "2026-12-27T17:00:00+00:00")
+    anchor = observability.record_event(project, "verify.result", label="anchor", status="PASS", gate="PASS")
+    later = observability.record_event(project, "note", message="recorded after anchor in same second")
+
+    replayed = observability.replay(project, anchor["event"]["id"])
+    replayed_ids = [event["id"] for event in replayed["events"]]
+    assert anchor["event"]["id"] in replayed_ids
+    assert later["event"]["id"] not in replayed_ids

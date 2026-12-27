@@ -229,21 +229,29 @@ def detect_patterns(project: str | Path) -> dict[str, Any]:
     return {"ok": True, "domain": "Observability", "events": len(events), "verify_runs": len(verifies), "attempts": len(attempts), "claims": len(claims), "claims_without_evidence": claims_without_evidence, "claims_with_unmatched_evidence": claims_with_unmatched_evidence, "pattern_count": len(patterns), "patterns": patterns, "note": "Claims marked verified are checked against an earlier recorded PASS verify event ID or exact evidence-file reference. This establishes provenance, not semantic coverage; absence of a pattern is not proof of good practice."}
 
 
+def _window_through_event(events: list[dict[str, Any]], anchor: dict[str, Any], limit: int = 40) -> list[dict[str, Any]]:
+    anchor_id = str(anchor.get("id") or "")
+    anchor_index = next(
+        (index for index in range(len(events) - 1, -1, -1) if str(events[index].get("id") or "") == anchor_id),
+        None,
+    )
+    if anchor_index is None:
+        return events[-limit:]
+    return events[max(0, anchor_index - limit + 1):anchor_index + 1]
+
 def replay(project: str | Path, run_id: str | None = None) -> dict[str, Any]:
     events = load_events(project)
     if run_id:
         verifies = _verify_events(events, run_id)
         if verifies:
             anchor = verifies[-1]
-            anchor_ts = anchor["ts"]
-            window = [e for e in events if e.get("ts", "") <= anchor_ts][-40:]
+            window = _window_through_event(events, anchor)
         else:
             window = [e for e in events if run_id in {str(e.get("id")), str((e.get("data") or {}).get("task") or "")}]
     else:
         verifies = _verify_events(events)
         if verifies:
-            anchor_ts = verifies[-1]["ts"]
-            window = [e for e in events if e.get("ts", "") <= anchor_ts][-40:]
+            window = _window_through_event(events, verifies[-1])
         else:
             window = events[-40:]
     timeline = [{"ts": e.get("ts"), "id": e.get("id"), "kind": e.get("kind"), "summary": _summarize(e)} for e in window]
