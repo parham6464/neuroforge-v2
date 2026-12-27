@@ -51,15 +51,15 @@ def test_observability_records_verify_evaluates_from_evidence_and_detects_false_
     patterns = observability.detect_patterns(project)
     assert any(p["kind"] == "false_completion_claim" and p["subject"] == "task-1" for p in patterns["patterns"])
 
-    failed = run_verify(project, label="failing", test_cmd="python -c \"import sys; sys.exit(3)\"")
+    failed = run_verify(project, label="failing", test_cmd="exit 3")
     assert failed["status"] == "FAIL"
-    failed_again = run_verify(project, label="failing-again", test_cmd="python -c \"import sys; sys.exit(3)\"")
+    failed_again = run_verify(project, label="failing-again", test_cmd="exit 3")
     assert failed_again["status"] == "FAIL"
     evaluated = observability.evaluate(project)
     assert evaluated["evaluation"] == "FAILED" and evaluated["dimensions"]["functional_correctness"]["status"] == "FAILED"
     assert Path(evaluated["evidence_refs"][0]).is_file()
 
-    passed = run_verify(project, label="passing", test_cmd="python -c \"import sys; sys.exit(0)\"")
+    passed = run_verify(project, label="passing", test_cmd="exit 0")
     assert passed["status"] == "PASS"
     verified = observability.evaluate(project)
     assert verified["evaluation"] == "VERIFIED" and verified["verified"] is True
@@ -128,7 +128,10 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     monkeypatch.setattr("builtins.input", lambda prompt: f"APPROVE {decision_high['request_id']}")
     approved = trust.approve(project, decision_high["request_id"], approved_by="Project Owner", note="reviewed migration")
     assert approved["ok"]
-    after = trust.evaluate(project, actor="ai_agent", tool="fs.write", action="write", path="app/auth_permissions.py")
+    after = trust.evaluate(
+        project, actor="ai_agent", tool="fs.write", action="write",
+        path="app/auth_permissions.py", approval_id=approved["approval"]["approval_id"],
+    )
     assert after["decision"] == "allow" and after["risk"] == "HIGH"
     wrong_handle = trust.evaluate(
         project, actor="ai_agent", tool="fs.write", action="write",
