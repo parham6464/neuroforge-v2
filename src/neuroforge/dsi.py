@@ -140,7 +140,7 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
 
         decision = trust_policy.evaluate(
             Path(clone_dir).expanduser().resolve() if clone_dir else Path.cwd().resolve(),
-            actor="ai_agent", tool="network.http", action="clone remote source repository",
+            actor="ai_agent", tool="external.api", action="clone remote source repository",
             network=raw, external=True, approval_id=approval_id,
         )
         if not decision.get("allowed"):
