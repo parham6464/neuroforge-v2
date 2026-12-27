@@ -382,7 +382,12 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         if action == "scan-content":
             return trust.scan_untrusted_content(str(args.get("content") or ""), source="mcp")
         if action == "approve":
-            return trust.approve(project, str(args.get("request_id") or ""), approved_by=str(args.get("approved_by") or ""), note=str(args.get("note") or ""), acknowledge_critical=bool(args.get("acknowledge_critical")))
+            return {
+                "ok": False,
+                "domain": "Trust",
+                "error": "MCP arguments cannot authenticate a human owner. Record approvals only through the interactive local CLI confirmation flow.",
+                "approval_recorded": False,
+            }
         if action == "audit-log":
             return trust.audit_log(project, int(args.get("limit") or 50))
         return trust.security_posture(project)
