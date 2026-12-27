@@ -162,6 +162,7 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     assert checkpoint["author"] == {"name": "Project Owner", "email": "owner@example.com"}
     assert checkpoint["pushed"] is False
     first_sha = checkpoint["sha"]
+    assert (project / ".neuroforge" / "trust" / "audit.jsonl").exists()
     assert gitops.status(project)["clean"] is True
     log = gitops.log(project)
     assert log["count"] == 1 and log["commits"][0]["author"] == "Project Owner" and log["commits"][0]["sha"] == first_sha
@@ -200,6 +201,7 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     assert restored["safety_backup"] is True and len(restored["backup_stash"]) >= 7
     assert "VALUE = 1" in (project / "app" / "core.py").read_text(encoding="utf-8")
     assert not (project / "scratch.txt").exists()
+    assert (project / ".neuroforge" / "trust" / "audit.jsonl").exists()
     stash_list = subprocess.run(["git", "-C", str(project), "stash", "list"], capture_output=True, text=True).stdout
     assert "neuroforge-safety-backup" in stash_list
     # unknown ref is rejected
