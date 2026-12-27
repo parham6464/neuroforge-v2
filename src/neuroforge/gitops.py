@@ -356,6 +356,9 @@ def restore(
     diff_stat = _git(project, ["diff", "--stat", target_sha, "--"]).get("stdout", "").strip()
     commits_between = _git(project, ["rev-list", "--count", f"{target_sha}..HEAD"]).get("stdout", "0").strip()
     untracked = st.get("untracked") or []
+    state_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if not state_fingerprint:
+        return {"ok": False, "error": fingerprint_error or "Could not fingerprint the restore state."}
     preview = {
         "target": target_sha[:12],
         "current_head": st.get("head"),
@@ -364,15 +367,16 @@ def restore(
         "dirty_files": len(st.get("changes") or []),
         "untracked_files": len(untracked),
         "diff_stat": diff_stat[:2000],
+        "state_fingerprint": state_fingerprint,
     }
 
     # A boolean confirm flag is not authorization. Trust binds a one-time owner
-    # approval to this exact project, target commit and destructive reset command.
+    # approval to this exact project, target commit, dirty working-tree snapshot and reset.
     decision = trust.evaluate(
         project,
         actor="ai_agent",
         tool="git.local",
-        action="restore local working tree",
+        action=f"restore local working tree: state={state_fingerprint}",
         path=".git",
         command=f"git reset --hard {target_sha}",
         approval_id=approval_id if confirm else "",
@@ -398,6 +402,15 @@ def restore(
             "trust_decision": decision,
         }
 
+    current_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
+    if current_fingerprint != state_fingerprint:
+        return {
+            "ok": False,
+            "error": fingerprint_error or "Working-tree state changed after approval; restore was not performed. Request a fresh approval.",
+            "request_id": decision.get("request_id"),
+            "trust_decision": decision,
+            "preview": preview,
+        }
     backup_sha = ""
     if keep_backup and st.get("dirty"):
         stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}"], timeout=60)
