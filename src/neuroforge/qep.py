@@ -100,7 +100,7 @@ def classify_task(task: str, *, risk: str | None = None, complexity: str | None 
     """Classify from the task itself only — never from workload size/position/deadline."""
     text = str(task or "").strip()
     low = text.lower()
-    files = [str(f) for f in (files or [])]
+    files = [str(files)] if isinstance(files, (str, Path)) else [str(f) for f in (files or [])]
     reasons: list[str] = []
 
     if task_type in TASK_TYPES:
@@ -163,6 +163,15 @@ def _default_checks(typ: str) -> dict[str, list[str]]:
 def quality_contract(task: str, *, acceptance: list[str] | None = None, files: list[str] | None = None, risk: str | None = None, complexity: str | None = None, task_type: str | None = None) -> dict[str, Any]:
     """Build the workload-invariant quality contract for ONE task."""
     text = str(task or "").strip()
+    raw_files = [files] if isinstance(files, (str, Path)) else list(files or [])
+    normalized_files: list[str] = []
+    for raw_file in raw_files:
+        normalized_file, file_error = _normalize_relative_file_path(raw_file, allow_directory=True)
+        if file_error:
+            raise ValueError(f"invalid QEP file scope {raw_file!r}: {file_error}")
+        if normalized_file:
+            normalized_files.append(normalized_file)
+    files = sorted(set(normalized_files))
     cls = classify_task(text, risk=risk, complexity=complexity, task_type=task_type, files=files)
     typ, rk, comp = cls["task_type"], cls["risk"], cls["complexity"]
     acceptance_list = [str(a).strip() for a in (acceptance or []) if str(a).strip()] or list(TASK_TYPE_ACCEPTANCE.get(typ, TASK_TYPE_ACCEPTANCE["feature"]))
@@ -1025,9 +1034,16 @@ def resume_from_handoff(project: str | Path) -> dict[str, Any]:
 
 
 def delegation_contract(task: str, *, agent: str = "", role: str = "", scope_files: list[str] | None = None, acceptance: list[str] | None = None, risk: str | None = None, complexity: str | None = None) -> dict[str, Any]:
-    contract = quality_contract(task, acceptance=acceptance, files=scope_files, risk=risk, complexity=complexity)
+    normalized_scope_files = [scope_files] if isinstance(scope_files, (str, Path)) else list(scope_files or [])
+    normalized_scope_files = [
+        normalized
+        for raw_scope in normalized_scope_files
+        for normalized, error in [_normalize_relative_file_path(raw_scope, allow_directory=True)]
+        if not error and normalized
+    ]
+    contract = quality_contract(task, acceptance=acceptance, files=normalized_scope_files, risk=risk, complexity=complexity)
     return {
-        "ok": True, "domain": "QEP", "delegate_to": agent or "unspecified-agent", "role": role or "engineer", "scope_files": [str(f) for f in (scope_files or [])],
+        "ok": True, "domain": "QEP", "delegate_to": agent or "unspecified-agent", "role": role or "engineer", "scope_files": normalized_scope_files,
         "quality_contract": contract, "obligations": [
             "Follow the same applicable quality standards as a single agent (contract fingerprint is workload-invariant).",
             "Stay within the delegated scope and acceptance criteria; do not silently reduce scope.",
