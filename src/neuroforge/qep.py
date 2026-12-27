@@ -25,6 +25,7 @@ Core pieces (stdlib only, deterministic):
 """
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -32,7 +33,7 @@ import re
 import threading
 import uuid
 from contextlib import contextmanager
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .nfutil import clip, now, read_json, write_json
@@ -95,11 +96,18 @@ def _norm_text(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").strip().lower())
 
 
-def classify_task(task: str, *, risk: str | None = None, complexity: str | None = None, task_type: str | None = None, files: list[str] | None = None) -> dict[str, Any]:
+def classify_task(task: str, *, risk: str | None = None, complexity: str | None = None, task_type: str | None = None, files: list[str] | str | Path | None = None) -> dict[str, Any]:
     """Classify from the task itself only — never from workload size/position/deadline."""
     text = str(task or "").strip()
     low = text.lower()
-    files = [str(f) for f in (files or [])]
+    if files is None:
+        files = []
+    elif isinstance(files, (str, Path)):
+        files = [str(files)]
+    elif isinstance(files, (list, tuple, set)):
+        files = [str(f) for f in files]
+    else:
+        raise ValueError("files must be a string or a list of paths")
     reasons: list[str] = []
 
     if task_type in TASK_TYPES:
@@ -159,9 +167,25 @@ def _default_checks(typ: str) -> dict[str, list[str]]:
     }
 
 
-def quality_contract(task: str, *, acceptance: list[str] | None = None, files: list[str] | None = None, risk: str | None = None, complexity: str | None = None, task_type: str | None = None) -> dict[str, Any]:
+def quality_contract(task: str, *, acceptance: list[str] | None = None, files: list[str] | str | Path | None = None, risk: str | None = None, complexity: str | None = None, task_type: str | None = None) -> dict[str, Any]:
     """Build the workload-invariant quality contract for ONE task."""
     text = str(task or "").strip()
+    if files is None:
+        raw_files = []
+    elif isinstance(files, (str, Path)):
+        raw_files = [files]
+    elif isinstance(files, (list, tuple, set)):
+        raw_files = list(files)
+    else:
+        raise ValueError("files must be a string or a list of paths")
+    normalized_files: list[str] = []
+    for raw_file in raw_files:
+        normalized_file, file_error = _normalize_relative_file_path(raw_file, allow_directory=True)
+        if file_error:
+            raise ValueError(f"invalid QEP file scope {raw_file!r}: {file_error}")
+        if normalized_file:
+            normalized_files.append(normalized_file)
+    files = sorted(set(normalized_files))
     cls = classify_task(text, risk=risk, complexity=complexity, task_type=task_type, files=files)
     typ, rk, comp = cls["task_type"], cls["risk"], cls["complexity"]
     acceptance_list = [str(a).strip() for a in (acceptance or []) if str(a).strip()] or list(TASK_TYPE_ACCEPTANCE.get(typ, TASK_TYPE_ACCEPTANCE["feature"]))
@@ -241,6 +265,42 @@ def quality_contract(task: str, *, acceptance: list[str] | None = None, files: l
 # ---------------------------------------------------------------------------------------------
 
 
+def _normalize_relative_file_path(value: Any, *, allow_directory: bool = False) -> tuple[str | None, str | None]:
+    if isinstance(value, Path):
+        raw = value.as_posix().strip()
+    elif isinstance(value, str):
+        raw = value.strip()
+    else:
+        return None, "path_must_be_string"
+    raw = raw.replace("\\", "/")
+    if not raw:
+        return None, "empty_path"
+    if raw.startswith("/") or PureWindowsPath(raw).is_absolute() or re.match(r"^[A-Za-z]:", raw):
+        return None, "absolute_path_not_allowed"
+    parts = PurePosixPath(raw).parts
+    if ".." in parts:
+        return None, "parent_traversal_not_allowed"
+    normalized = PurePosixPath(raw).as_posix()
+    if normalized in {"", "."}:
+        return (".", None) if allow_directory and normalized == "." else (None, "path_must_name_a_file")
+    if raw.endswith("/"):
+        if not allow_directory:
+            return None, "changed_file_must_be_a_file"
+        normalized = normalized.rstrip("/") + "/"
+    return normalized, None
+
+
+def _file_matches_scope(path: str, scope: str) -> bool:
+    if scope == ".":
+        return True
+    if any(char in scope for char in "*?["):
+        return fnmatch.fnmatchcase(path, scope)
+    base = scope.rstrip("/")
+    if scope.endswith("/"):
+        return path.startswith(base + "/")
+    return path == base
+
+
 def _normalize_tasks(tasks: list[Any]) -> tuple[list[dict[str, Any]], list[str]]:
     out: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -262,6 +322,24 @@ def _normalize_tasks(tasks: list[Any]) -> tuple[list[dict[str, Any]], list[str]]
         if not title:
             errors.append(f"task {tid}: empty title/text")
             continue
+        raw_files = item.get("files")
+        if raw_files is not None:
+            file_values = [raw_files] if isinstance(raw_files, (str, Path)) else raw_files
+            if not isinstance(file_values, (list, tuple, set)):
+                errors.append(f"task {tid}: files must be a string or a list of relative paths")
+                continue
+            normalized_files: list[str] = []
+            invalid_file_scope = False
+            for file_value in file_values:
+                normalized_file, file_error = _normalize_relative_file_path(file_value, allow_directory=True)
+                if file_error:
+                    errors.append(f"task {tid}: invalid file scope {file_value!r}: {file_error}")
+                    invalid_file_scope = True
+                elif normalized_file:
+                    normalized_files.append(normalized_file)
+            if invalid_file_scope:
+                continue
+            item["files"] = sorted(set(normalized_files))
         item["id"] = tid
         item["title"] = title
         item["_index"] = idx
@@ -678,7 +756,7 @@ def execution_status(project: str | Path) -> dict[str, Any]:
     if execution is None:
         return {"ok": False, "domain": "QEP", "error": "no_execution: run `qep start` first."}
     summary = _summary(execution)
-    return {"ok": True, "domain": "QEP", "execution_id": execution["execution_id"], "request": execution.get("request", ""), "paused": execution.get("paused", False), "summary": summary, "batches": execution.get("plan", {}).get("batches", []), "tasks": {tid: {"id": tid, "title": t["title"], "state": t["state"], "risk": t["risk"], "complexity": t["complexity"], "batch": t["batch"], "depends_on": t["depends_on"], "blocked_reason": t.get("blocked_reason"), "evidence_count": len(t.get("evidence", [])), "checks": t.get("checks", {}), "contract_id": t["contract_id"], "acceptance_criteria": t["acceptance_criteria"]} for tid, t in execution["tasks"].items()}, "states_legend": STATE_MEANING}
+    return {"ok": True, "domain": "QEP", "execution_id": execution["execution_id"], "request": execution.get("request", ""), "paused": execution.get("paused", False), "summary": summary, "batches": execution.get("plan", {}).get("batches", []), "tasks": {tid: {"id": tid, "title": t["title"], "state": t["state"], "risk": t["risk"], "complexity": t["complexity"], "batch": t["batch"], "depends_on": t["depends_on"], "files": t.get("files", []), "blocked_reason": t.get("blocked_reason"), "evidence_count": len(t.get("evidence", [])), "checks": t.get("checks", {}), "contract_id": t["contract_id"], "acceptance_criteria": t["acceptance_criteria"]} for tid, t in execution["tasks"].items()}, "states_legend": STATE_MEANING}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -969,10 +1047,26 @@ def resume_from_handoff(project: str | Path) -> dict[str, Any]:
 # ---------------------------------------------------------------------------------------------
 
 
-def delegation_contract(task: str, *, agent: str = "", role: str = "", scope_files: list[str] | None = None, acceptance: list[str] | None = None, risk: str | None = None, complexity: str | None = None) -> dict[str, Any]:
-    contract = quality_contract(task, acceptance=acceptance, files=scope_files, risk=risk, complexity=complexity)
+def delegation_contract(task: str, *, agent: str = "", role: str = "", scope_files: list[str] | str | Path | None = None, acceptance: list[str] | None = None, risk: str | None = None, complexity: str | None = None) -> dict[str, Any]:
+    if scope_files is None:
+        raw_scope_files = []
+    elif isinstance(scope_files, (str, Path)):
+        raw_scope_files = [scope_files]
+    elif isinstance(scope_files, (list, tuple, set)):
+        raw_scope_files = list(scope_files)
+    else:
+        raise ValueError("scope_files must be a string or a list of relative paths")
+    normalized_scope_files: list[str] = []
+    for raw_scope in raw_scope_files:
+        normalized, error = _normalize_relative_file_path(raw_scope, allow_directory=True)
+        if error:
+            raise ValueError(f"invalid delegation scope {raw_scope!r}: {error}")
+        if normalized:
+            normalized_scope_files.append(normalized)
+    normalized_scope_files = sorted(set(normalized_scope_files))
+    contract = quality_contract(task, acceptance=acceptance, files=normalized_scope_files, risk=risk, complexity=complexity)
     return {
-        "ok": True, "domain": "QEP", "delegate_to": agent or "unspecified-agent", "role": role or "engineer", "scope_files": [str(f) for f in (scope_files or [])],
+        "ok": True, "domain": "QEP", "delegate_to": agent or "unspecified-agent", "role": role or "engineer", "scope_files": normalized_scope_files,
         "quality_contract": contract, "obligations": [
             "Follow the same applicable quality standards as a single agent (contract fingerprint is workload-invariant).",
             "Stay within the delegated scope and acceptance criteria; do not silently reduce scope.",
@@ -988,6 +1082,25 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
     outputs = [dict(o) for o in (outputs or []) if isinstance(o, dict)]
+    for output in outputs:
+        raw_files = output.get("changed_files")
+        if raw_files is None:
+            raw_files = []
+        elif isinstance(raw_files, (str, Path)):
+            raw_files = [raw_files]
+        elif not isinstance(raw_files, (list, tuple, set)):
+            output["_qep_changed_file_errors"] = ["changed_files_must_be_a_list_of_relative_paths"]
+            raw_files = []
+        normalized_files: list[str] = []
+        file_errors: list[str] = []
+        for raw_file in raw_files:
+            normalized_file, file_error = _normalize_relative_file_path(raw_file)
+            if file_error:
+                file_errors.append(f"{raw_file!r}:{file_error}")
+            elif normalized_file:
+                normalized_files.append(normalized_file)
+        output["_qep_changed_files"] = sorted(set(normalized_files))
+        output["_qep_changed_file_errors"] = file_errors
     rejected: list[dict[str, Any]] = []
     integrated: list[str] = []
     accepted_task_ids: list[str] = []
@@ -1009,12 +1122,19 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     # file conflict detection across different tasks/agents in this batch
     file_owners: dict[str, list[dict[str, str]]] = {}
     for o in outputs:
-        for f in (o.get("changed_files") or []):
-            fn = str(f).replace("\\", "/")
-            file_owners.setdefault(fn, []).append({"task_id": str(o.get("task_id") or ""), "agent": str(o.get("agent") or "unknown")})
-    for fn, owners in file_owners.items():
+        for fn in o["_qep_changed_files"]:
+            file_owners.setdefault(fn.casefold(), []).append({
+                "file": fn,
+                "task_id": str(o.get("task_id") or ""),
+                "agent": str(o.get("agent") or "unknown"),
+            })
+    for owners in file_owners.values():
         if len(owners) > 1 and len({x["task_id"] for x in owners}) > 1:
-            conflicts.append({"file": fn, "owners": owners, "reason": "concurrent edits to the same file by different tasks/agents — integration must resolve; tasks cannot both be auto-verified"})
+            conflicts.append({
+                "file": owners[0]["file"],
+                "owners": owners,
+                "reason": "concurrent edits to the same file by different tasks/agents — integration must resolve; tasks cannot both be auto-verified",
+            })
 
     for o in outputs:
         tid = str(o.get("task_id") or "").strip()
@@ -1037,7 +1157,29 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         if raw_checks is not None and not isinstance(raw_checks, dict):
             reasons.append("acceptance_checks_must_be_boolean_map")
         failed = [k for k, v in checks.items() if v is not True]
-        files = [str(f).replace("\\", "/") for f in (o.get("changed_files") or []) if str(f).strip()]
+        files = list(o["_qep_changed_files"])
+        for file_error in o["_qep_changed_file_errors"]:
+            reasons.append("invalid_changed_file:" + file_error)
+        if execution is not None and tid in execution["tasks"]:
+            raw_scope = execution["tasks"][tid].get("files") or []
+            if isinstance(raw_scope, (str, Path)):
+                raw_scope = [raw_scope]
+            elif not isinstance(raw_scope, (list, tuple, set)):
+                reasons.append("task_file_scope_must_be_a_list_of_relative_paths")
+                raw_scope = []
+            normalized_scope: list[str] = []
+            for raw_scope_path in raw_scope:
+                normalized_scope_path, scope_error = _normalize_relative_file_path(raw_scope_path, allow_directory=True)
+                if scope_error:
+                    reasons.append(f"invalid_task_file_scope:{raw_scope_path!r}:{scope_error}")
+                elif normalized_scope_path:
+                    normalized_scope.append(normalized_scope_path)
+            if normalized_scope:
+                outside_scope = [fn for fn in files if not any(_file_matches_scope(fn, scope) for scope in normalized_scope)]
+                if outside_scope:
+                    reasons.append("changed_files_outside_declared_scope:" + ",".join(outside_scope))
+                if claimed in {"IMPLEMENTED", "VERIFIED"} and not files:
+                    reasons.append("changed_files_required_for_declared_scope")
         if claimed in {"VERIFIED", "IMPLEMENTED"} and execution is not None and tid in execution["tasks"]:
             ok_deps, missing = _deps_verified(execution, tid)
             if not ok_deps:
@@ -1058,7 +1200,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         if reasons:
             rejected.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "reasons": reasons})
         else:
-            accepted_outputs.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "evidence": ev, "checks": checks, "notes": str(o.get("notes") or "")})
+            accepted_outputs.append({"task_id": tid, "agent": agent, "claimed_state": claimed, "evidence": ev, "checks": checks, "notes": str(o.get("notes") or ""), "changed_files": files})
             if claimed == "VERIFIED":
                 verification_pending.append(tid)
                 warnings.append({"task_id": tid, "agent": agent, "warning": "agent_reported_verified_requires_independent_verification", "reported_checks": checks})
@@ -1093,6 +1235,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                     "state": target_state,
                     "reported_state": reported_state,
                     "verification_pending": reported_state == "VERIFIED",
+                    "changed_files": a["changed_files"],
                 })
                 execution = _read_execution(project) or execution
             else:
@@ -1121,7 +1264,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         "review_scope": "structural_agent_report_review_only",
         "checks_executed": False,
         "evidence_provenance": "agent_reported_not_independently_executed",
-        "integration_checklist": ["Inspect actual diffs, not only agent summaries.", "Re-run tests for combined integration (not only per-agent tests).", "Resolve conflicting edits and duplicated work before marking VERIFIED.", "Check task acceptance criteria and evidence.", "Delegation never transfers quality responsibility: rejected claims stay unverified."],
+        "integration_checklist": ["Inspect actual diffs, not only agent summaries.", "Re-run tests for combined integration (not only per-agent tests).", "Resolve conflicting edits and duplicated work before marking VERIFIED.", "Check task acceptance criteria, declared file scope and evidence.", "Delegation never transfers quality responsibility: rejected claims stay unverified."],
     }
 
 

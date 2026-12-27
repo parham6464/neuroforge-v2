@@ -358,6 +358,143 @@ def test_qep_test_f_handoff_and_resume_preserve_context_and_reverify(tmp_path: P
     assert any("claims" in r.lower() for r in res["resume_instructions"])
 
 
+def test_qep_review_enforces_declared_file_scope_and_normalizes_changed_paths(tmp_path: Path) -> None:
+    project = tmp_path / "scope-review"
+    project.mkdir()
+    started = qep.start_execution(
+        project,
+        [
+            {"id": "A", "title": "Update authentication handler", "files": "src/auth.py"},
+            {"id": "B", "title": "Add authentication helper", "files": ["src/"]},
+            {"id": "C", "title": "Add Python helper", "files": ["src/*.py"]},
+        ],
+    )
+    assert started["ok"] is True
+    status = qep.execution_status(project)
+    assert status["tasks"]["A"]["files"] == ["src/auth.py"]
+    assert status["tasks"]["B"]["files"] == ["src/"]
+    single_file_contract = qep.quality_contract("Update authentication handler", files="src/auth.py")
+    list_file_contract = qep.quality_contract("Update authentication handler", files=["src/auth.py"])
+    assert single_file_contract["contract_fingerprint"] == list_file_contract["contract_fingerprint"]
+    assert qep.classify_task("Write docs", files="docs/guide.md")["complexity"] == "low"
+    delegated = qep.delegation_contract("Update authentication handler", scope_files="src/auth.py")
+    assert delegated["scope_files"] == ["src/auth.py"]
+    assert delegated["quality_contract"]["contract_fingerprint"] == single_file_contract["contract_fingerprint"]
+
+    missing_files = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "A",
+            "agent": "agent-1",
+            "claimed_state": "IMPLEMENTED",
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert any("changed_files_required_for_declared_scope" in reason for reason in missing_files["rejected"][0]["reasons"])
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "NOT_STARTED"
+
+    out_of_scope = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "A",
+            "agent": "agent-1",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["src/payments.py"],
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert any("changed_files_outside_declared_scope" in reason for reason in out_of_scope["rejected"][0]["reasons"])
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "NOT_STARTED"
+
+    traversal = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "A",
+            "agent": "agent-1",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["../outside.py"],
+            "_qep_changed_files": ["src/auth.py"],
+            "_qep_changed_file_errors": [],
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert any("invalid_changed_file" in reason for reason in traversal["rejected"][0]["reasons"])
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "NOT_STARTED"
+
+    in_scope = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "A",
+            "agent": "agent-1",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["src\\auth.py"],
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert in_scope["review_passed"] is True
+    assert in_scope["applied"][0]["changed_files"] == ["src/auth.py"]
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "IMPLEMENTED"
+
+    directory_scope = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "B",
+            "agent": "agent-2",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["src/new_helper.py"],
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert directory_scope["review_passed"] is True
+    assert qep.execution_status(project)["tasks"]["B"]["state"] == "IMPLEMENTED"
+
+    glob_scope = qep.review_agent_outputs(
+        project,
+        [{
+            "task_id": "C",
+            "agent": "agent-3",
+            "claimed_state": "IMPLEMENTED",
+            "changed_files": ["src/glob_helper.py"],
+            "evidence": ["implementation report"],
+        }],
+        apply=True,
+    )
+    assert glob_scope["review_passed"] is True
+    assert qep.execution_status(project)["tasks"]["C"]["state"] == "IMPLEMENTED"
+
+    invalid_scope = qep.plan_workload([{"id": "BAD", "title": "Unsafe scope", "files": "../outside.py"}])
+    assert invalid_scope["ok"] is False and "parent_traversal_not_allowed" in " ".join(invalid_scope["errors"])
+
+
+def test_qep_review_detects_case_and_separator_aliases_as_file_conflicts(tmp_path: Path) -> None:
+    project = tmp_path / "scope-conflicts"
+    project.mkdir()
+    qep.start_execution(
+        project,
+        [
+            {"id": "A", "title": "Change auth", "files": ["src/Auth.py"]},
+            {"id": "B", "title": "Change auth again", "files": ["src/auth.py"]},
+        ],
+    )
+    reviewed = qep.review_agent_outputs(
+        project,
+        [
+            {"task_id": "A", "agent": "agent-1", "claimed_state": "IMPLEMENTED", "changed_files": ["src\\Auth.py"], "evidence": ["done"]},
+            {"task_id": "B", "agent": "agent-2", "claimed_state": "IMPLEMENTED", "changed_files": ["./src/auth.py"], "evidence": ["done"]},
+        ],
+        apply=True,
+    )
+    assert len(reviewed["conflicts"]) == 1
+    assert reviewed["conflicts"][0]["file"].casefold() == "src/auth.py"
+    assert qep.execution_status(project)["tasks"]["A"]["state"] == "NOT_STARTED"
+    assert qep.execution_status(project)["tasks"]["B"]["state"] == "NOT_STARTED"
+
+
 def test_qep_test_g_multi_agent_review_catches_bad_outputs_and_conflicts(tmp_path: Path) -> None:
     proj = tmp_path / "agents"
     proj.mkdir()
@@ -757,7 +894,7 @@ def test_qep_review_preview_is_not_integration_and_check_lists_are_rejected(tmp_
     assert applied["integration_status"] == "APPLIED_PENDING_VERIFICATION"
     assert applied["verification_pending"] == ["A"]
     assert applied["independent_verification_required"] is True
-    assert applied["applied"] == [{"task_id": "A", "state": "IMPLEMENTED", "reported_state": "VERIFIED", "verification_pending": True}]
+    assert applied["applied"] == [{"task_id": "A", "state": "IMPLEMENTED", "reported_state": "VERIFIED", "verification_pending": True, "changed_files": ["a.py"]}]
     task = qep.execution_status(project)["tasks"]["A"]
     assert task["state"] == "IMPLEMENTED"
     assert task["checks"] == {}
