@@ -716,6 +716,7 @@ def test_qep_review_preview_is_not_integration_and_check_lists_are_rejected(tmp_
     assert preview["review_passed"] is True
     assert preview["accepted"] == ["A"] and preview["integrated"] == [] and preview["applied"] == []
     assert preview["integration_status"] == "PREVIEW_ONLY"
+    assert preview["verification_pending"] == ["A"] and preview["independent_verification_required"] is True
     assert preview["checks_executed"] is False
     assert preview["evidence_provenance"] == "agent_reported_not_independently_executed"
     assert qep.execution_status(project)["tasks"]["A"]["state"] == "NOT_STARTED"
