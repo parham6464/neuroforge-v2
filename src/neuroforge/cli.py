@@ -1147,14 +1147,11 @@ def main(argv: list[str] | None = None) -> int:
                 payload = trust.scan_untrusted_content(content, source=args.content_file or "inline")
                 human = f"Untrusted content: suspicious={payload['suspicious']} signals={len(payload['signals'])} executable_instructions=false"
             elif args.action == "approve":
-                if not sys.stdin.isatty():
-                    payload = {"ok": False, "error": "Human approval requires an interactive local terminal; non-interactive/agent invocations cannot self-approve."}
-                else:
-                    confirmation = input(f"\nTo confirm this exact Trust approval, type APPROVE {args.request_id}: ").strip()
-                    if confirmation != f"APPROVE {args.request_id}":
-                        payload = {"ok": False, "error": "Approval confirmation did not match; no approval was recorded."}
-                    else:
-                        payload = trust.approve(project, args.request_id, approved_by=args.approved_by, note=args.note, acknowledge_critical=bool(args.acknowledge_critical))
+                confirmation = input(f"\nTo confirm this exact Trust approval, type APPROVE {args.request_id}: ").strip() if sys.stdin.isatty() else ""
+                payload = trust.approve(
+                    project, args.request_id, approved_by=args.approved_by, confirmation=confirmation,
+                    note=args.note, acknowledge_critical=bool(args.acknowledge_critical),
+                )
                 human = f"Trust approval recorded for {args.request_id}" if payload.get("ok") else f"Trust approval rejected: {payload.get('error')}"
             elif args.action == "audit-log":
                 payload = trust.audit_log(project, args.limit)
