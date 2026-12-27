@@ -467,7 +467,7 @@ def _write_execution(project: Path, execution: dict[str, Any]) -> None:
     ledger.parent.mkdir(parents=True, exist_ok=True)
     temporary = ledger.with_name(f".{ledger.name}.{uuid.uuid4().hex}.tmp")
     try:
-        temporary.write_text(json.dumps(execution, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        temporary.write_text(json.dumps(execution, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         temporary.replace(ledger)
     finally:
         try:
