@@ -65,10 +65,10 @@ def _evidence_line(project: Path, rel: str, pattern: str | None = None, line: in
         if match:
             line = text.count("\n", 0, match.start()) + 1
             excerpt = text.splitlines()[line - 1].strip()[:180] if text.splitlines() else ""
-            return {"file": rel, "line": line, "excerpt": excerpt}
+            return {"file": rel, "line": line, "excerpt": excerpt, "kind": "source_match", "matched": True}
     lines = text.splitlines()
     excerpt = lines[line - 1].strip()[:180] if lines and line <= len(lines) else ""
-    return {"file": rel, "line": line, "excerpt": excerpt}
+    return {"file": rel, "line": line, "excerpt": excerpt, "kind": "fallback_context", "matched": False}
 
 
 def _first_evidence(project: Path, patterns: list[str], fallback_file: str = "") -> list[dict[str, Any]]:
@@ -80,11 +80,18 @@ def _first_evidence(project: Path, patterns: list[str], fallback_file: str = "")
                 rel = path.relative_to(project).as_posix()
                 line = text.count("\n", 0, match.start()) + 1
                 lines = text.splitlines()
-                return [{"file": rel, "line": line, "excerpt": lines[line - 1].strip()[:180] if lines else ""}]
+                return [{"file": rel, "line": line, "excerpt": lines[line - 1].strip()[:180] if lines else "", "kind": "source_match", "matched": True}]
     if fallback_file and (project / fallback_file).is_file():
         return [_evidence_line(project, fallback_file)]
     files = _project_files(project)
-    return [_evidence_line(project, files[0])] if files else [{"file": "", "line": 0, "excerpt": "request analysis"}]
+    return [{
+        "kind": "static_scan_absence",
+        "scope": "project_source",
+        "patterns": patterns[:8],
+        "files_scanned": len(files),
+        "matched": False,
+        "note": "No matching source marker was found; absence alone does not prove runtime behavior.",
+    }]
 
 
 def _detect_category(text: str, rels: list[str], blob: str) -> str:
@@ -674,12 +681,25 @@ def _finding(
     verification_status: str,
     category: str = "",
 ) -> dict[str, Any]:
+    evidence_items = evidence or []
+    has_concrete_evidence = any(
+        item.get("matched") is True
+        or item.get("kind") in {"measurement", "static_baseline"}
+        or (item.get("file") and int(item.get("line") or 0) > 0 and item.get("kind") != "fallback_context")
+        for item in evidence_items
+    )
+    effective_status = status if status in FINDING_STATUSES else "suspected_defect"
+    effective_verification = verification_status
+    if effective_status == "verified_defect" and not has_concrete_evidence:
+        effective_status = "suspected_defect"
+        effective_verification = "needs_runtime_validation"
+    confidence = "high" if effective_status == "verified_defect" else ("medium" if effective_status == "suspected_defect" and has_concrete_evidence else "low")
     item = {
         "id": f"pxi-fnd-{len(findings) + 1:03d}",
         "dimension": dimension,
         "category": category or dimension,
         "severity": severity,
-        "status": status if status in FINDING_STATUSES else "suspected_defect",
+        "status": effective_status,
         "title": title,
         "observation": observation,
         "expected": expected,
@@ -687,9 +707,11 @@ def _finding(
         "user_impact": user_impact,
         "root_cause": root_cause,
         "recommended_action": recommended_action,
-        "evidence": evidence or [{"kind": "static_analysis", "excerpt": "source tree inspection"}],
-        "verification_status": verification_status,
-        "confidence": "high" if status == "verified_defect" else ("medium" if status == "suspected_defect" else "low"),
+        "evidence": evidence_items,
+        "evidence_available": bool(evidence_items),
+        "evidence_quality": "direct" if has_concrete_evidence else ("context_only" if evidence_items else "none"),
+        "verification_status": effective_verification,
+        "confidence": confidence,
     }
     findings.append(item)
     return item
