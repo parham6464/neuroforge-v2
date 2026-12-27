@@ -200,3 +200,40 @@ def test_verify_http_connection_uses_pinned_ip_not_hostname(monkeypatch) -> None
     connection.connect()
     connection.close()
     assert calls and calls[0][0] == ("93.184.216.34", 80)
+
+
+def test_dsi_clone_uses_sanitized_https_only_git_environment(tmp_path: Path, monkeypatch) -> None:
+    captured = {}
+
+    def allow_exact_clone(*args, **kwargs):
+        return {"allowed": True, "decision": "allow"}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        captured["env"] = kwargs["env"]
+        return dsi.subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(trust, "evaluate", allow_exact_clone)
+    monkeypatch.setattr(dsi.subprocess, "run", fake_run)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "url.file:///tmp/.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:8080")
+
+    result = dsi.acquire_source(
+        "https://github.com/example/project.git",
+        clone_dir=tmp_path / "clones",
+        allow_clone=True,
+        trust_project=tmp_path,
+        approval_id="one-time-test-token",
+    )
+    assert result["ok"] is True and result["cloned"] is True
+    assert captured["command"][:5] == ["git", "-c", "http.followRedirects=false", "clone", "--depth"]
+    env = captured["env"]
+    assert env["GIT_ALLOW_PROTOCOL"] == "https"
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert env["GIT_CONFIG_GLOBAL"] == dsi.os.devnull
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert not any(key.startswith("GIT_CONFIG_KEY_") for key in env)
+    assert "GIT_CONFIG_COUNT" not in env
+    assert "HTTPS_PROXY" not in env
