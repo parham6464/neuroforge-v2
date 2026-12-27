@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -41,6 +42,10 @@ QEP_PRINCIPLE_EN = "Treat every task as if it were the only task in the project.
 QEP_MODES = ["principle", "contract", "delegate", "plan", "start", "update", "status", "drift", "handoff", "resume", "review", "report"]
 
 COMPLETION_STATES = ["NOT_STARTED", "INVESTIGATING", "PLANNED", "IMPLEMENTING", "IMPLEMENTED", "VERIFYING", "VERIFIED", "BLOCKED", "PARTIALLY_COMPLETED", "FAILED"]
+
+# Windows byte-range locks are process-scoped; this guard also serializes threads
+# within one interpreter before acquiring the cross-process OS lock.
+_EXECUTION_THREAD_LOCK = threading.RLock()
 STATE_MEANING = {
     "NOT_STARTED": "No work begun; acceptance criteria and contract remain attached.",
     "INVESTIGATING": "Reading source/tests/patterns before deciding; investigations are recorded.",
@@ -553,7 +558,7 @@ def _start_execution_unlocked(project: str | Path, tasks: list[Any], *, capacity
 
 def start_execution(project: str | Path, tasks: list[Any], *, capacity: int | None = 2, request: str = "") -> dict[str, Any]:
     project_path = Path(project).expanduser().resolve()
-    with _execution_lock(project_path):
+    with _EXECUTION_THREAD_LOCK, _execution_lock(project_path):
         return _start_execution_unlocked(project_path, tasks, capacity=capacity, request=request)
 
 
