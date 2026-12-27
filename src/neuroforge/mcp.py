@@ -530,6 +530,7 @@ def _respond(message_id: Any, result: dict[str, Any] | None = None, error: dict[
 def handle_message(message: dict[str, Any], default_project: str) -> dict[str, Any] | None:
     if not isinstance(message, dict):
         return _respond(None, error={"code": -32600, "message": "Invalid Request: expected a JSON-RPC object"})
+    has_id = "id" in message
     msg_id = message.get("id")
     if message.get("jsonrpc") != "2.0":
         return _respond(msg_id, error={"code": -32600, "message": "Invalid Request: jsonrpc must be \"2.0\""})
@@ -548,20 +549,18 @@ def handle_message(message: dict[str, Any], default_project: str) -> dict[str, A
     if method == "notifications/initialized" or (method.startswith("notifications/") and msg_id is None):
         return None
     if method == "initialize":
-        return _respond(
-            msg_id,
-            {
+        response = {
                 "protocolVersion": params.get("protocolVersion") or "2024-11-05",
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "neuroforge", "version": __version__},
                 "instructions": "NeuroForge v2 (ICM workspace). Start with plan or analyze; use dsi for deep source/feature/transfer intelligence, pesm for safe modification scope/audit, aeaf for anti-fixation exploration state, pxi for product completeness/UX/audit/validation, ere for API/schema evolution, compatibility, release and rollback planning; only verify PASS counts as complete.",
-            },
-        )
+            }
+        return _respond(msg_id, response) if has_id else None
     if method == "ping":
-        return _respond(msg_id, {})
+        return _respond(msg_id, {}) if has_id else None
     if method == "tools/list":
         tools = [{"name": name, "description": schema["description"], "inputSchema": schema["inputSchema"]} for name, schema in TOOL_SCHEMAS.items()]
-        return _respond(msg_id, {"tools": tools})
+        return _respond(msg_id, {"tools": tools}) if has_id else None
     if method == "tools/call":
         name = str(params.get("name") or "")
         if name not in TOOL_SCHEMAS:
@@ -574,10 +573,10 @@ def handle_message(message: dict[str, Any], default_project: str) -> dict[str, A
         try:
             output = call_tool(name, arguments, default_project)
             text = json.dumps(output, ensure_ascii=False, indent=2)
-            return _respond(msg_id, {"content": [{"type": "text", "text": text}], "isError": False})
+            return _respond(msg_id, {"content": [{"type": "text", "text": text}], "isError": False}) if has_id else None
         except Exception as exc:
-            return _respond(msg_id, {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True})
-    if msg_id is None:
+            return _respond(msg_id, {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True}) if has_id else None
+    if not has_id:
         return None
     return _respond(msg_id, error={"code": -32601, "message": f"Method not found: {method}"})
 
