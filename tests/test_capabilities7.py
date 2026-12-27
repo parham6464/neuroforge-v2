@@ -544,3 +544,11 @@ def test_write_json_atomically_replaces_under_concurrent_writers(tmp_path: Path)
         target.chmod(0o600)
         nfutil.write_json(target, {"index": -1, "payload": "private"})
         assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_verify_evidence_files_do_not_collide_for_repeated_labels(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "verify-collision")
+    first = run_verify(project, label="same-label", test_cmd="exit 0", skip_security=True)
+    second = run_verify(project, label="same-label", test_cmd="exit 0", skip_security=True)
+    assert first["evidence_file"] != second["evidence_file"]
+    assert Path(first["evidence_file"]).is_file() and Path(second["evidence_file"]).is_file()
