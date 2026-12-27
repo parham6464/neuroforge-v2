@@ -6,7 +6,21 @@ from pathlib import Path
 
 from conftest import run_cli
 
-from neuroforge import gitops, graph
+from neuroforge import gitops, graph, trust
+
+
+class _InteractiveStdin:
+    def isatty(self) -> bool:
+        return True
+
+
+def _approve_restore(monkeypatch, project: Path, request_id: str) -> str:
+    monkeypatch.setattr(trust.sys, "stdin", _InteractiveStdin())
+    monkeypatch.setattr(trust, "_local_owner_identity", lambda: "Project Owner")
+    monkeypatch.setattr("builtins.input", lambda _prompt: f"APPROVE {request_id}")
+    result = trust.approve(project, request_id, approved_by="Project Owner")
+    assert result["ok"] is True, result
+    return result["approval"]["approval_id"]
 
 
 def make_repo_project(root: Path, *, git_repo: bool = False) -> Path:
@@ -125,7 +139,7 @@ def test_causal_graph_cli_writes_standalone_index_html_and_json(tmp_path: Path) 
     assert graph.status(project)["stale"] is False
 
 
-def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp_path: Path) -> None:
+def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp_path: Path, monkeypatch) -> None:
     plain = make_repo_project(tmp_path / "nogit")
     status = gitops.status(plain)
     assert status["is_repo"] is False
@@ -158,11 +172,13 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     preview = gitops.restore(project, first_sha)
     assert preview["ok"] is False and preview["requires_confirmation"] is True
     assert preview["preview"]["target"].startswith(first_sha) and preview["preview"]["dirty_files"] >= 1
+    assert preview["requires_approval"] is True and preview["request_id"]
+    approval_id = _approve_restore(monkeypatch, project, preview["request_id"])
     head_before = gitops.status(project)["head"]
     assert head_before == second["sha"]  # nothing changed without confirmation
     assert "VALUE = 3" in (project / "app" / "core.py").read_text(encoding="utf-8")
 
-    restored = gitops.restore(project, first_sha, confirm=True)
+    restored = gitops.restore(project, first_sha, confirm=True, approval_id=approval_id)
     assert restored["ok"] is True and restored["restored"] is True and restored["restored_to"].startswith(first_sha)
     assert restored["safety_backup"] is True and len(restored["backup_stash"]) >= 7
     assert "VALUE = 1" in (project / "app" / "core.py").read_text(encoding="utf-8")
@@ -180,7 +196,7 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     assert after == "NeuroForge Agent"
 
 
-def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path) -> None:
+def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path, monkeypatch) -> None:
     project = make_repo_project(tmp_path / "cligit", git_repo=True)
     assert json.loads(run_cli(["git", "status", "--project", str(project), "--json"]).stdout.decode("utf-8"))["dirty"] is True
     cp = run_cli(["git", "checkpoint", "--project", str(project), "--message", "chore: cli baseline", "--json"])
@@ -193,8 +209,13 @@ def test_git_cli_checkpoint_restore_confirmation_and_identity(tmp_path: Path) ->
     assert refused.returncode == 1
     refused_data = json.loads(refused.stdout.decode("utf-8"))
     assert refused_data["requires_confirmation"] is True
+    assert refused_data["requires_approval"] is True and refused_data["request_id"]
+    approval_id = _approve_restore(monkeypatch, project, refused_data["request_id"])
     (project / "README.md").write_text("# Dirty work\n", encoding="utf-8")
-    ok = run_cli(["git", "restore", "--project", str(project), "--ref", cp_data["sha"], "--confirm", "--json"])
+    ok = run_cli([
+        "git", "restore", "--project", str(project), "--ref", cp_data["sha"],
+        "--confirm", "--approval-id", approval_id, "--json",
+    ])
     assert ok.returncode == 0, ok.stderr.decode("utf-8", "replace")
     ok_data = json.loads(ok.stdout.decode("utf-8"))
     assert ok_data["ok"] is True and ok_data["restored_to"].startswith(cp_data["sha"]) and ok_data["safety_backup"] is True
