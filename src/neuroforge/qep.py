@@ -988,8 +988,12 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
         if isinstance(ev, str):
             ev = [ev] if ev.strip() else []
         checks = o.get("checks") if isinstance(o.get("checks"), dict) else ({c: True for c in (o.get("checks") or []) if str(c).strip()} if isinstance(o.get("checks"), list) else {})
-        failed = [k for k, v in checks.items() if v is False]
+        failed = [k for k, v in checks.items() if v is not True]
         files = [str(f).replace("\\", "/") for f in (o.get("changed_files") or []) if str(f).strip()]
+        if claimed in {"VERIFIED", "IMPLEMENTED"} and execution is not None and tid in execution["tasks"]:
+            ok_deps, missing = _deps_verified(execution, tid)
+            if not ok_deps:
+                reasons.append("dependencies_not_verified:" + ",".join(missing))
         if claimed == "VERIFIED":
             if not ev:
                 reasons.append("verified_without_evidence")
@@ -999,10 +1003,6 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                 reasons.append("verified_without_acceptance_checks")
             if execution is not None and tid in execution["tasks"] and any(owner["task_id"] == tid for c in conflicts for owner in c["owners"]):
                 reasons.append("file_conflict_unresolved")
-            if execution is not None and tid in execution["tasks"]:
-                ok_deps, missing = _deps_verified(execution, tid)
-                if not ok_deps:
-                    reasons.append("dependencies_not_verified:" + ",".join(missing))
             if not files:
                 warnings.append({"task_id": tid, "agent": agent, "warning": "verified with no changed files reported — confirm scope/diff during integration"})
         if any(d["task_id"] == tid for d in duplicates):
@@ -1043,7 +1043,8 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                 apply_errors.append({"task_id": tid, "error": res.get("error")})
         # accepted tasks blocked by conflict are removed from integrated list (not integrated until resolved)
         unresolved = {owner["task_id"] for c in conflicts for owner in c["owners"]} | dup_tids
-        integrated = [tid for tid in integrated if tid not in unresolved]
+        apply_error_tids = {str(item.get("task_id") or "") for item in apply_errors}
+        integrated = [tid for tid in integrated if tid not in unresolved and tid not in apply_error_tids]
 
     ok = not rejected and not conflicts and not duplicates and not apply_errors
     return {
