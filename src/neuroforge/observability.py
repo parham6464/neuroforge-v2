@@ -172,6 +172,7 @@ def detect_patterns(project: str | Path) -> dict[str, Any]:
         fails = sum(1 for i in items if i.get("outcome") == "failed")
         if fails >= 3 and not any(i.get("outcome") == "success" for i in items):
             patterns.append({"kind": "excessive_retries", "subject": task, "count": fails, "severity": "medium", "evidence": f"task '{task}' failed {fails} attempts without success"})
+    event_positions = {str(event.get("id") or ""): index for index, event in enumerate(events)}
     passed_evidence: dict[str, dict[str, Any]] = {}
     for event in verifies:
         data = event.get("data") or {}
@@ -197,8 +198,11 @@ def detect_patterns(project: str | Path) -> dict[str, Any]:
             reason = "claimed verified without evidence references"
         else:
             matched = [passed_evidence[ref] for ref in refs if ref in passed_evidence]
-            claim_ts = str(event.get("ts") or "")
-            prior_matches = [item for item in matched if str(item.get("ts") or "") <= claim_ts]
+            claim_position = event_positions.get(str(event.get("id") or ""), -1)
+            prior_matches = [
+                item for item in matched
+                if event_positions.get(str(item.get("id") or ""), len(events)) < claim_position
+            ]
             if not prior_matches:
                 claims_with_unmatched_evidence += 1
                 reason = (
