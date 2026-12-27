@@ -1480,6 +1480,15 @@ def write_dsi_artifacts(output_dir: str | Path, bundle: dict[str, Any], *, rende
     return artifacts
 
 
+def _path_is_within(candidate: Path, root: Path) -> bool:
+    """Resolve symlinks before checking whether a write path touches an analyzed project."""
+    try:
+        Path(candidate).expanduser().resolve(strict=False).relative_to(Path(root).expanduser().resolve(strict=False))
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def run_dsi(
     source: str | Path,
     *,
@@ -1503,7 +1512,30 @@ def run_dsi(
         return {"ok": False, "domain": "DSI", "mode": mode_norm, "acquisition": acquired, "limitations": ["Remote source was not cloned; explicit approval is required."]}
     src_path = Path(acquired["path"]).resolve()
     out_path = Path(output_dir).expanduser().resolve() if output_dir else None
-    effective_cache = Path(cache_dir).expanduser().resolve() if cache_dir else (out_path / "cache" if out_path else None)
+    target_path = Path(target).expanduser().resolve() if target else None
+    cache_path = Path(cache_dir).expanduser().resolve() if cache_dir else None
+    unsafe_writes: list[str] = []
+    for label, candidate in (("output_dir", out_path), ("cache_dir", cache_path)):
+        if candidate is None:
+            continue
+        if _path_is_within(candidate, src_path):
+            unsafe_writes.append(f"{label} is inside the analyzed source")
+        if target_path is not None and _path_is_within(candidate, target_path):
+            unsafe_writes.append(f"{label} is inside the target project")
+    if unsafe_writes:
+        return {
+            "ok": False,
+            "domain": "DSI",
+            "error": "unsafe_output_path",
+            "message": "DSI artifacts and analysis cache must be outside both the source and target projects; " + "; ".join(unsafe_writes),
+            "acquisition": acquired,
+            "source": str(src_path),
+            "target": str(target_path) if target_path else None,
+            "source_modified": False,
+            "target_modified": False,
+            "limitations": ["The requested write path was rejected before analysis or artifact creation."],
+        }
+    effective_cache = cache_path if cache_path is not None else (out_path / "cache" if out_path else None)
     inventory = inventory_source(src_path)
     analysis = analyze_code(src_path, cache_dir=effective_cache, max_files=max_files)
     license_report = _detect_license(src_path)
@@ -1524,9 +1556,7 @@ def run_dsi(
     selected_ids = [part.strip() for item in (select or []) for part in str(item).split(",") if part.strip()]
     mapping = None
     transfer_plan = None
-    target_path: Path | None = None
-    if target:
-        target_path = Path(target).expanduser().resolve()
+    if target_path is not None:
         mapping = map_capabilities(features, target_path, source_root=src_path)
     if not selected_ids and mode_norm == "transfer" and target_path and features:
         selected_ids = [item["id"] for item in features[:3] if item.get("verified_in_code")]
