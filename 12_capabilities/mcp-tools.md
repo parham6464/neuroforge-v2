@@ -37,7 +37,7 @@ tags: [mcp, tools]
 | `gpci` | Game Product Completeness: discover, feature matrix, dependencies, assess, evidence-gated verify |
 | `qep` | Quality Equivalence Principle: workload-invariant contracts, plan/start/update/status, drift, handoff/resume, multi-agent review |
 | `graph` | Causal graph build/status/blast cone + standalone `index.html` (auto-updates stale graphs) |
-| `git` | Local-only status, identity (read-only), log, checkpoint (existing identity), confirmation-gated restore with safety stash |
+| `git` | Local-only status, identity (read-only), log, checkpoint (existing identity), restore with safety stash, explicit confirm and one-time Trust approval token |
 | `observe` | Evidence ledger: evaluate/patterns/replay/report + decision/attempt/claim/record events |
 | `trust` | Risk classification, permission decisions with approvals, untrusted-content scan, manifest, posture and audit log |
 | `twin` | Project Digital Twin build/update/status/query/impact |
@@ -46,4 +46,4 @@ tags: [mcp, tools]
 | `arch` | Architecture health / technical debt scan, lifecycle, remediation plan |
 | `econ` | Effort/infrastructure estimates and trade-off comparison |
 
-The server name in `initialize.result.serverInfo` is `neuroforge`. Each new tool delegates to the same deterministic functions as its CLI command; no source edits are made by `dsi`, `aeaf`, `pxi`, `ere` or `peig`; `git restore` requires explicit `confirm: true` and `twin`/`arch`/`repro`/`graph` only write their own artifacts under `.neuroforge/`.
+The server name in `initialize.result.serverInfo` is `neuroforge`. Each new tool delegates to the same deterministic functions as its CLI command; no source edits are made by `dsi`, `aeaf`, `pxi`, `ere` or `peig`; `git restore` requires explicit `confirm: true` plus an exact, unexpired, single-use Trust `approval_id`; MCP cannot self-approve and `twin`/`arch`/`repro`/`graph` only write their own artifacts under `.neuroforge/`.
