@@ -136,6 +136,19 @@ def test_security_findings_block_quality_gate(tmp_path: Path) -> None:
     assert any(c["name"] == "static_security_scan" and c["status"] == "failed" for c in verified["checks"])
 
 
+def test_verify_blocks_private_url_smoke_targets(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "verify-private-url")
+    result = json_cli([
+        "verify", "--project", str(project), "--label", "private-url",
+        "--test-cmd", "exit 0", "--url", "http://127.0.0.1:1/", "--json",
+    ], expect=2)
+
+    assert result["status"] == "INCOMPLETE"
+    url_check = next(check for check in result["checks"] if check["name"] == "url_smoke")
+    assert url_check["status"] == "blocked"
+    assert "non-public" in url_check["reason"]
+
+
 def test_verify_blocks_secret_exposing_commands_before_execution(tmp_path: Path) -> None:
     project = make_project(tmp_path / "verify-trust")
     (project / ".env").write_text("API_KEY=do-not-copy\\n", encoding="utf-8")
