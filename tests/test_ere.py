@@ -190,6 +190,14 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert drop_index["operations"][0]["op"] == "DROP_INDEX"
     assert drop_index["risk"] == "MEDIUM" and drop_index["data_loss"] is False
 
+    multi_action_drop = ere.analyze_sql_text(
+        "ALTER TABLE users ADD COLUMN nickname TEXT, DROP COLUMN legacy_email, DROP COLUMN legacy_phone;"
+    )
+    assert [op["op"] for op in multi_action_drop["operations"]] == ["ADD_COLUMN", "DROP_COLUMN", "DROP_COLUMN"]
+    assert {op["column"] for op in multi_action_drop["operations"] if op["op"] == "DROP_COLUMN"} == {"legacy_email", "legacy_phone"}
+    assert multi_action_drop["risk"] == "HIGH" and multi_action_drop["destructive"] is True
+    assert multi_action_drop["data_loss"] is True and multi_action_drop["reversible"] is False
+
     drop_view = ere.analyze_sql_text("DROP VIEW IF EXISTS active_orders;")
     assert drop_view["operations"][0]["op"] == "DROP_VIEW"
     assert drop_view["risk"] == "HIGH" and drop_view["data_loss"] is False
