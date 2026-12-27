@@ -274,7 +274,8 @@ def _summarize(event: dict[str, Any]) -> str:
     d = event.get("data") or {}
     kind = event.get("kind")
     if kind == "verify.result":
-        return f"verify {d.get('label')}: {d.get('gate') or d.get('status')} — {d.get('summary', '')}"
+        source = "runner" if d.get("source") == "neuroforge.verify.run" else "external assertion"
+        return f"verify [{source}] {d.get('label')}: {d.get('gate') or d.get('status')} — {d.get('summary', '')}"
     if kind == "decision":
         return f"decision: {d.get('decision', '')}"
     if kind == "attempt":
