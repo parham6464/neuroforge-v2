@@ -8,8 +8,10 @@ it gives NeuroForge and host agents a deterministic policy decision before actin
 """
 from __future__ import annotations
 
+import getpass
 import hashlib
 import json
+import sys
 import re
 import shlex
 from pathlib import Path
@@ -190,16 +192,33 @@ def _approvals(project: Path) -> list[dict[str, Any]]:
     return read_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", limit=2000)
 
 
-def approve(project: str | Path, request_id: str, *, approved_by: str, note: str = "", acknowledge_critical: bool = False) -> dict[str, Any]:
+def approve(project: str | Path, request_id: str, *, approved_by: str = "", confirmation: str = "", note: str = "", acknowledge_critical: bool = False) -> dict[str, Any]:
+    """Record an approval only after an interactive local-terminal confirmation."""
     project = Path(project).expanduser().resolve()
-    if not request_id:
-        return {"ok": False, "error": "request_id is required; evaluate the operation first and get its request_id."}
-    if not approved_by.strip():
-        return {"ok": False, "error": "approved_by (the human owner identity) is required; approvals cannot be anonymous."}
-    record = {"request_id": request_id, "approved_by": approved_by.strip(), "approved_at": now(), "note": redact(note, 300), "acknowledge_critical": bool(acknowledge_critical)}
+    if not sys.stdin.isatty():
+        return {"ok": False, "error": "Human approval requires an interactive local terminal; API, MCP and non-interactive callers cannot self-approve."}
+    owner = getpass.getuser().strip()
+    if not owner:
+        return {"ok": False, "error": "Could not establish the local operating-system user identity."}
+    if approved_by.strip() and approved_by.strip() != owner:
+        return {"ok": False, "error": "approved_by must match the current operating-system user identity."}
+    if not request_id or not re.fullmatch(r"[a-f0-9]{32}", request_id):
+        return {"ok": False, "error": "A valid operation fingerprint is required."}
+    if confirmation != f"APPROVE {request_id}":
+        return {"ok": False, "error": "The interactive confirmation did not match; no approval was recorded."}
+    audit = read_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", limit=5000)
+    pending = any(
+        item.get("event") == "policy.evaluate"
+        and item.get("decision") == "require_approval"
+        and item.get("request_id") == request_id
+        for item in audit
+    )
+    if not pending:
+        return {"ok": False, "error": "No matching outstanding Trust evaluation was found in this project's audit log."}
+    record = {"request_id": request_id, "approved_by": owner, "approved_at": now(), "note": redact(note, 300), "acknowledge_critical": bool(acknowledge_critical)}
     append_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", record)
-    append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {"ts": now(), "event": "approval.recorded", "request_id": request_id, "approved_by": approved_by.strip(), "acknowledge_critical": bool(acknowledge_critical)})
-    return {"ok": True, "approval": record, "note": "Approval is scoped to this exact request key and recorded in the audit log."}
+    append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {"ts": now(), "event": "approval.recorded", "request_id": request_id, "approved_by": owner, "acknowledge_critical": bool(acknowledge_critical)})
+    return {"ok": True, "approval": record, "note": "Approval is scoped to this exact operation fingerprint and confirmed by the local terminal user."}
 
 
 def evaluate(
@@ -217,12 +236,21 @@ def evaluate(
 ) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     payload = {"actor": actor or "ai_agent", "tool": tool, "action": action, "path": path, "command": command, "network": network, "external": external, "environment": environment}
-    policy = ACTOR_POLICIES.get(payload["actor"]) or ACTOR_POLICIES["ai_agent"]
+    policy = ACTOR_POLICIES.get(payload["actor"])
     cls = classify_operation(project, payload)
     reasons = list(cls["reasons"])
     decision = "allow"
-    tool_allowed = "*" in policy["tools"] or (tool in policy["tools"]) or (not tool and policy["max_autonomous_risk"] != "LOW")
-    if payload["actor"] in {"plugin", "adapter"} and cls["risk_level"] > 0:
+    if policy is None:
+        policy = {"tools": [], "max_autonomous_risk": "LOW", "note": "Unknown actors are denied by default."}
+        decision = "deny"
+        reasons.insert(0, f"unknown actor '{payload['actor']}' is not registered in the Trust policy")
+    tool_allowed = policy is not None and ("*" in policy["tools"] or tool in policy["tools"])
+    if decision == "deny":
+        pass
+    elif not tool:
+        decision = "deny"
+        reasons.insert(0, "an explicit registered tool identity is required")
+    elif payload["actor"] in {"plugin", "adapter"} and cls["risk_level"] > 0:
         decision = "deny"
         reasons.insert(0, f"actor '{payload['actor']}' is limited to read-only LOW-risk operations and does not inherit agent privileges")
     elif tool and not tool_allowed:
@@ -247,6 +275,7 @@ def evaluate(
         # different operation merely because it references some other approval.
         matched = next((a for a in reversed(approvals) if a.get("request_id") == key), None)
         if approval_id and approval_id != key:
+            matched = None
             reasons.insert(0, "approval_id does not match the current operation fingerprint")
         if matched and (cls["risk_level"] < 3 or matched.get("acknowledge_critical")):
             decision = "allow"
