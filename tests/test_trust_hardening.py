@@ -147,6 +147,11 @@ def test_trust_shell_allowlist_fails_closed_for_arbitrary_and_compound_commands(
         action="run tests", command="pytest -q",
     )
     assert safe["allowed"] is True and safe["risk"] == "MEDIUM"
+    quoted_interpreter = trust.evaluate(
+        tmp_path, actor="ai_agent", tool="test.run",
+        action="run tests", command='"C:\\Python\\python.exe" -m pytest -q',
+    )
+    assert quoted_interpreter["allowed"] is True
 
     arbitrary = trust.evaluate(
         tmp_path, actor="ai_agent", tool="shell.run",
