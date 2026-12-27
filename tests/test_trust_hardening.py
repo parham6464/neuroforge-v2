@@ -295,3 +295,12 @@ def test_trust_rejects_stale_approval_requests(tmp_path: Path, monkeypatch) -> N
     assert result["ok"] is False
     assert "within five minutes" in result["error"]
     assert not (tmp_path / ".neuroforge" / "trust" / "approvals.jsonl").exists()
+
+
+def test_trust_manifest_describes_approval_and_shell_controls() -> None:
+    manifest = trust.manifest()
+    assert manifest["approval_policy"]["request_ttl_seconds"] == 300
+    assert manifest["approval_policy"]["token_ttl_seconds"] == 600
+    assert manifest["approval_policy"]["single_use"] is True
+    assert manifest["approval_policy"]["token_storage"] == "sha256_hash_only"
+    assert manifest["shell_execution_policy"]["unknown_commands_require_approval"] is True
