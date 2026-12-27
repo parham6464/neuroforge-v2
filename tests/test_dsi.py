@@ -353,3 +353,12 @@ def test_dsi_cli_json_and_project_configuration(tmp_path: Path) -> None:
     assert payload["ok"] is True and payload["domain"] == "DSI"
     assert payload["inventory"]["file_count"] >= 9
     assert Path(payload["artifacts"]["markdown"]["SOURCE_INVENTORY"]).is_file()
+
+    default_output = run_cli([
+        "dsi", "--project", str(tmp_path), "--source", str(source), "--mode", "understand", "--json",
+    ])
+    assert default_output.returncode == 0, default_output.stderr.decode("utf-8", "replace")
+    default_payload = json.loads(default_output.stdout.decode("utf-8"))
+    default_artifact = Path(default_payload["artifacts"]["markdown"]["SOURCE_INVENTORY"]).resolve()
+    assert default_artifact.is_file()
+    assert not default_artifact.is_relative_to(source.resolve())
