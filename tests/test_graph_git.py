@@ -173,6 +173,8 @@ def test_git_helpers_preserve_identity_require_confirm_and_keep_safety_stash(tmp
     assert preview["ok"] is False and preview["requires_confirmation"] is True
     assert preview["preview"]["target"].startswith(first_sha) and preview["preview"]["dirty_files"] >= 1
     assert preview["requires_approval"] is True and preview["request_id"]
+    blocked = gitops.restore(project, first_sha, confirm=True)
+    assert blocked["ok"] is False and blocked["requires_approval"] is True
     approval_id = _approve_restore(monkeypatch, project, preview["request_id"])
     head_before = gitops.status(project)["head"]
     assert head_before == second["sha"]  # nothing changed without confirmation
