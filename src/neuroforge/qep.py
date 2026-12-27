@@ -989,7 +989,7 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
     rejected: list[dict[str, Any]] = []
     integrated: list[str] = []
     accepted_task_ids: list[str] = []
-    conflicts: list[dict[str, Any]] =
+    conflicts: list[dict[str, Any]] = []
     duplicates: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     accepted_outputs: list[dict[str, Any]] = []
