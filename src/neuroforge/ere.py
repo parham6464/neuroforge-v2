@@ -526,10 +526,10 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
         if not op:
             op = {"op": "OTHER_SQL", "line": line, "destructive": False, "risk": "LOW", "reason": "no destructive DDL pattern detected"}
         additional_ops: list[dict[str, Any]] = []
-        alter_table = re.match(r"^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?[`\\"\\[]?([\\w.]+)", low)
+        alter_table = re.match(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)', low)
         if alter_table:
             table_name = alter_table.group(1)
-            for extra_drop in re.finditer(r",\\s*drop\\s+column\\s+(?:if\\s+exists\\s+)?[`\\"\\[]?([\\w]+)", low):
+            for extra_drop in re.finditer(r',\s*drop\s+column\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)', low):
                 column_name = extra_drop.group(1)
                 if op.get("op") == "DROP_COLUMN" and op.get("column") == column_name:
                     continue
