@@ -275,3 +275,23 @@ def test_trust_approval_is_bound_to_its_project(tmp_path: Path, monkeypatch) -> 
     )
     assert replay["decision"] == "require_approval"
     assert replay["request_id"] != pending["request_id"]
+
+
+def test_trust_rejects_stale_approval_requests(tmp_path: Path, monkeypatch) -> None:
+    pending = _high_risk_decision(tmp_path)
+    audit_path = tmp_path / ".neuroforge" / "trust" / "audit.jsonl"
+    records = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+    for record in records:
+        if record.get("request_id") == pending["request_id"] and record.get("event") == "policy.evaluate":
+            record["ts"] = "2000-01-01T00:00:00Z"
+    audit_path.write_text(
+        "".join(json.dumps(record) + "\n" for record in records),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(trust.sys, "stdin", _InteractiveStdin())
+    monkeypatch.setattr(trust.getpass, "getuser", lambda: "test-owner")
+    monkeypatch.setattr("builtins.input", lambda _prompt: f"APPROVE {pending['request_id']}")
+    result = trust.approve(tmp_path, pending["request_id"], acknowledge_critical=True)
+    assert result["ok"] is False
+    assert "within five minutes" in result["error"]
+    assert not (tmp_path / ".neuroforge" / "trust" / "approvals.jsonl").exists()
