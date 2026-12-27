@@ -182,6 +182,18 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert drop_schema["operations"][0]["op"] == "DROP_SCHEMA"
     assert drop_schema["risk"] == "CRITICAL" and drop_schema["data_loss"] is True
 
+    mysql_drop_column = ere.analyze_sql_text("ALTER TABLE users DROP legacy_email;")
+    assert mysql_drop_column["operations"][0]["op"] == "DROP_COLUMN"
+    assert mysql_drop_column["data_loss"] is True and mysql_drop_column["risk"] == "HIGH"
+
+    mysql_drop_primary = ere.analyze_sql_text("ALTER TABLE users DROP PRIMARY KEY;")
+    assert mysql_drop_primary["operations"][0]["op"] == "DROP_CONSTRAINT"
+    assert mysql_drop_primary["data_loss"] is False and mysql_drop_primary["risk"] == "MEDIUM"
+
+    mysql_drop_index = ere.analyze_sql_text("ALTER TABLE users DROP INDEX idx_users_email;")
+    assert mysql_drop_index["operations"][0]["op"] == "DROP_INDEX"
+    assert mysql_drop_index["data_loss"] is False and mysql_drop_index["risk"] == "MEDIUM"
+
     drop_constraint = ere.analyze_sql_text("ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_total_check;")
     assert drop_constraint["operations"][0]["op"] == "DROP_CONSTRAINT"
     assert drop_constraint["risk"] == "MEDIUM" and drop_constraint["data_loss"] is False
@@ -191,7 +203,7 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert drop_index["risk"] == "MEDIUM" and drop_index["data_loss"] is False
 
     multi_action_drop = ere.analyze_sql_text(
-        "ALTER TABLE users ADD COLUMN nickname TEXT, DROP COLUMN legacy_email, DROP COLUMN legacy_phone;"
+        "ALTER TABLE users ADD COLUMN nickname TEXT, DROP COLUMN legacy_email, DROP legacy_phone;"
     )
     assert [op["op"] for op in multi_action_drop["operations"]] == ["ADD_COLUMN", "DROP_COLUMN", "DROP_COLUMN"]
     assert {op["column"] for op in multi_action_drop["operations"] if op["op"] == "DROP_COLUMN"} == {"legacy_email", "legacy_phone"}
