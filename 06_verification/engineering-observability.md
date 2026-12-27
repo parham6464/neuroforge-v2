@@ -2,7 +2,7 @@
 Distinguishes task completion from verified success using an append-only evidence ledger: `.neuroforge/obs/ledger.jsonl`.
 
 ## Events
-- `verify.result` — trusted runner evidence is emitted only by `neuroforge verify` after checks execute. `observe verify` / MCP `observe.verify` can record an external assertion, but it is tagged `external_assertion` and never counts as trusted execution evidence.
+- `verify.result` — trusted runner evidence is emitted only by `neuroforge verify` after checks execute. Direct external `record_verify` calls are tagged `external_assertion` and never count as trusted execution evidence.
 - `decision` — decision + assumptions + evidence references.
 - `attempt` — task, approach, family, outcome (failed/success), evidence.
 - `claim` — task, claim text, evidence refs, claimed_verified; recorded only through the dedicated claim API.
