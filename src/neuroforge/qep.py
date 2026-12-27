@@ -1178,6 +1178,8 @@ def review_agent_outputs(project: str | Path, outputs: list[dict[str, Any]], *, 
                 outside_scope = [fn for fn in files if not any(_file_matches_scope(fn, scope) for scope in normalized_scope)]
                 if outside_scope:
                     reasons.append("changed_files_outside_declared_scope:" + ",".join(outside_scope))
+                if claimed in {"IMPLEMENTED", "VERIFIED"} and not files:
+                    reasons.append("changed_files_required_for_declared_scope")
         if claimed in {"VERIFIED", "IMPLEMENTED"} and execution is not None and tid in execution["tasks"]:
             ok_deps, missing = _deps_verified(execution, tid)
             if not ok_deps:
