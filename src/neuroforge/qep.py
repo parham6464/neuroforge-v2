@@ -32,7 +32,7 @@ import re
 import threading
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from .nfutil import clip, now, read_json, write_json
@@ -808,7 +808,27 @@ def assess_drift(project: str | Path, signals: dict[str, Any] | None = None, *, 
 # ---------------------------------------------------------------------------------------------
 
 
-def create_handoff(project: str | Path, *, objective: str = "", decisions: list[Any] | None = None, discoveries: list[Any] | None = None, open_questions: list[Any] | None = None, blockers: list[Any] | None = None, evidence: list[Any] | None = None, files_touched: list[str] | None = None) -> dict[str, Any]:
+def _safe_handoff_file(project: Path, raw_path: str) -> Path | None:
+    """Resolve a handoff file only when it remains inside the canonical project root."""
+    raw = str(raw_path).replace("\\", "/").strip()
+    if not raw or "\0" in raw:
+        return None
+    windows_path = PureWindowsPath(raw)
+    candidate = Path(raw)
+    if candidate.is_absolute() or windows_path.is_absolute() or windows_path.drive:
+        return None
+    if ".." in candidate.parts or ".." in windows_path.parts:
+        return None
+    try:
+        root = project.expanduser().resolve()
+        resolved = (root / candidate).resolve(strict=False)
+        resolved.relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return resolved
+
+
+def _create_handoff_unlocked(project: str | Path, *, objective: str = "", decisions: list[Any] | None = None, discoveries: list[Any] | None = None, open_questions: list[Any] | None = None, blockers: list[Any] | None = None, evidence: list[Any] | None = None, files_touched: list[str] | None = None) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     execution = _read_execution(project)
     tasks_snapshot: list[dict[str, Any]] = []
@@ -818,8 +838,10 @@ def create_handoff(project: str | Path, *, objective: str = "", decisions: list[
     tracked = sorted({str(f).replace("\\", "/") for f in (files_touched or []) if str(f).strip()} | {f for t in tasks_snapshot for f in t.get("files", [])})
     file_fps: dict[str, Any] = {}
     for rel in tracked:
-        p = project / rel
-        if p.is_file():
+        p = _safe_handoff_file(project, rel)
+        if p is None:
+            file_fps[rel] = {"exists": False, "blocked": "outside_project"}
+        elif p.is_file():
             try:
                 file_fps[rel] = {"exists": True, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()[:16], "size": p.stat().st_size}
             except OSError:
@@ -851,6 +873,15 @@ def create_handoff(project: str | Path, *, objective: str = "", decisions: list[
     return {"ok": True, "domain": "QEP", "action": "handoff", "handoff": handoff, "artifacts": {"json": str(out_dir / "handoff.json"), "markdown": str(out_dir / "handoff.md")}}
 
 
+def create_handoff(project: str | Path, *, objective: str = "", decisions: list[Any] | None = None, discoveries: list[Any] | None = None, open_questions: list[Any] | None = None, blockers: list[Any] | None = None, evidence: list[Any] | None = None, files_touched: list[str] | None = None) -> dict[str, Any]:
+    project_path = Path(project).expanduser().resolve()
+    with _execution_lock(project_path):
+        return _create_handoff_unlocked(
+            project_path, objective=objective, decisions=decisions, discoveries=discoveries,
+            open_questions=open_questions, blockers=blockers, evidence=evidence, files_touched=files_touched,
+        )
+
+
 def _resume_from_handoff_unlocked(project: str | Path) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     handoff = read_json(_qep_dir(project) / "handoff.json", None)
@@ -858,12 +889,20 @@ def _resume_from_handoff_unlocked(project: str | Path) -> dict[str, Any]:
         return {"ok": False, "domain": "QEP", "error": "no_handoff: create one with `qep handoff` first."}
     changed_files: list[str] = []
     missing_files: list[str] = []
-    for rel, info in (handoff.get("files_tracked") or {}).items():
-        p = project / rel
+    tracked_files = handoff.get("files_tracked") or {}
+    if not isinstance(tracked_files, dict):
+        tracked_files = {}
+    for rel, info in tracked_files.items():
+        info = info if isinstance(info, dict) else {}
+        p = _safe_handoff_file(project, str(rel))
+        if p is None or info.get("blocked"):
+            missing_files.append(str(rel))
+            changed_files.append(str(rel))
+            continue
         if not p.is_file():
             if info.get("exists"):
-                missing_files.append(rel)
-                changed_files.append(rel)
+                missing_files.append(str(rel))
+                changed_files.append(str(rel))
             continue
         if not info.get("exists"):
             changed_files.append(rel)
