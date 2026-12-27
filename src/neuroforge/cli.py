@@ -860,6 +860,7 @@ def main(argv: list[str] | None = None) -> int:
                 output_dir=out_dir,
                 cache_dir=args.cache_dir,
                 allow_clone=bool(args.allow_clone),
+                trust_project=project,
                 clone_dir=args.clone_dir,
                 render_svg=bool(args.render_svg),
             )
