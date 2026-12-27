@@ -244,7 +244,11 @@ def evaluate(
     cls = classify_operation(project, payload)
     reasons = list(cls["reasons"])
     decision = "allow"
-    if policy is None:
+    if payload["actor"] == "human_owner":
+        policy = {"tools": [], "max_autonomous_risk": "LOW", "note": "Owner authority is available only through the interactive approval workflow."}
+        decision = "deny"
+        reasons.insert(0, "human_owner cannot be asserted as an execution actor; owner authority is exercised through the verified approval workflow")
+    elif policy is None:
         policy = {"tools": [], "max_autonomous_risk": "LOW", "note": "Unknown actors are denied by default."}
         decision = "deny"
         reasons.insert(0, f"unknown actor '{payload['actor']}' is not registered in the Trust policy")
