@@ -577,7 +577,6 @@ def test_qep_concurrent_task_updates_preserve_both_ledger_changes(tmp_path: Path
     assert all(ledger["tasks"][tid]["evidence"] for tid in ("A", "B"))
 
 
-
 def test_qep_handoff_blocks_paths_outside_project_and_symlink_escapes(tmp_path: Path) -> None:
     project = tmp_path / "handoff-boundary"
     project.mkdir()
