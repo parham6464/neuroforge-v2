@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -111,13 +114,53 @@ def _discover_test_command(project: Path) -> str | None:
     return None
 
 
-def _check_url(url: str, timeout: int = 20) -> dict[str, Any]:
+def _validate_public_url(url: str) -> tuple[bool, str]:
+    """Reject loopback/private/link-local destinations, including DNS answers."""
+    try:
+        parsed = urlsplit(str(url or ""))
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            return False, "URL must be an absolute HTTP(S) URL with a hostname."
+        if parsed.username or parsed.password:
+            return False, "URLs containing embedded credentials are not allowed."
+        host = parsed.hostname.rstrip(".").lower()
+        if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".test")):
+            return False, "Local or internal hostnames are not allowed in URL smoke checks."
+        try:
+            addresses = [ipaddress.ip_address(host)]
+        except ValueError:
+            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme.lower() == "https" else 80), type=socket.SOCK_STREAM)
+            addresses = list({ipaddress.ip_address(info[4][0]) for info in infos})
+        if not addresses:
+            return False, "Hostname did not resolve to a public address."
+        if any(not address.is_global for address in addresses):
+            return False, "Private, loopback, link-local or otherwise non-public destinations are blocked."
+        return True, ""
+    except (OSError, ValueError) as exc:
+        return False, f"Could not validate public URL destination: {type(exc).__name__}"
+
+
+class _PublicRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        allowed, reason = _validate_public_url(newurl)
+        if not allowed:
+            raise urllib.error.URLError(f"Redirect blocked: {reason}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _check_url(url: str, timeout: int = 20, *, project: Path) -> dict[str, Any]:
     started = time.perf_counter()
     if not re.match(r"^https?://", url or "", re.I):
         return {"status": "failed", "reason": "URL must start with http:// or https://", "duration_ms": 0}
+    allowed, reason = _validate_public_url(url)
+    if not allowed:
+        return {"status": "blocked", "reason": reason, "duration_ms": int((time.perf_counter() - started) * 1000)}
+    decision = trust.evaluate(project, actor="ai_agent", tool="network.http", action="GET URL smoke check", network=url)
+    if not decision.get("allowed"):
+        return {"status": "blocked", "reason": "URL smoke check blocked by NeuroForge Trust policy.", "trust_decision": decision, "duration_ms": int((time.perf_counter() - started) * 1000)}
     request = urllib.request.Request(url, headers={"User-Agent": "NeuroForge-v2-QualityGate/2.0"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        opener = urllib.request.build_opener(_PublicRedirectHandler())
+        with opener.open(request, timeout=timeout) as response:
             body = response.read(400_000)
             code = int(getattr(response, "status", 0) or response.getcode() or 0)
             content_type = str(response.headers.get("Content-Type") or "")
@@ -181,7 +224,7 @@ def run_verify(
         commands["lint"] = {"command": lint_command, **result}
 
     if (url or "").strip():
-        url_result = _check_url(str(url).strip())
+        url_result = _check_url(str(url).strip(), project=project)
         checks.append({"name": "url_smoke", "required": True, **url_result})
         commands["url_smoke"] = url_result
 
