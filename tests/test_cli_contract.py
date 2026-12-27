@@ -267,7 +267,7 @@ def test_mcp_invalid_jsonrpc_inputs_return_protocol_errors_without_crashing(tmp_
     )
     assert bad_arguments is not None and bad_arguments["error"]["code"] == -32602
 
-    payload = json.dumps([]) + "\\n" + json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"}) + "\\n"
+    payload = json.dumps([]) + "\n" + json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"}) + "\n"
     env = {**os.environ, "PYTHONPATH": str(SRC), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     completed = subprocess.run(
         [sys.executable, "-m", "neuroforge", "mcp", "--project", str(project)],
