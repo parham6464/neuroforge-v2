@@ -487,7 +487,7 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             if match:
                 op = {"op": "DROP_COLUMN", "table": match.group(1), "column": match.group(2), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
         if not op:
-            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.]+)\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)", low)
             if match:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes a database constraint and weakens enforced data integrity"}
         if not op:
