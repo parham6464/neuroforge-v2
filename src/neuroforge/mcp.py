@@ -544,17 +544,17 @@ def handle_message(message: dict[str, Any], default_project: str) -> dict[str, A
     if raw_params is None:
         raw_params = {}
     if not isinstance(raw_params, dict):
-        return _respond(msg_id, error={"code": -32602, "message": "Invalid params: expected an object"})
+        return _respond(msg_id, error={"code": -32602, "message": "Invalid params: expected an object"}) if has_id else None
     params = raw_params
     if method == "notifications/initialized" or (method.startswith("notifications/") and msg_id is None):
         return None
     if method == "initialize":
         response = {
-                "protocolVersion": params.get("protocolVersion") or "2024-11-05",
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "neuroforge", "version": __version__},
-                "instructions": "NeuroForge v2 (ICM workspace). Start with plan or analyze; use dsi for deep source/feature/transfer intelligence, pesm for safe modification scope/audit, aeaf for anti-fixation exploration state, pxi for product completeness/UX/audit/validation, ere for API/schema evolution, compatibility, release and rollback planning; only verify PASS counts as complete.",
-            }
+            "protocolVersion": params.get("protocolVersion") or "2024-11-05",
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "neuroforge", "version": __version__},
+            "instructions": "NeuroForge v2 (ICM workspace). Start with plan or analyze; use dsi for deep source/feature/transfer intelligence, pesm for safe modification scope/audit, aeaf for anti-fixation exploration state, pxi for product completeness/UX/audit/validation, ere for API/schema evolution, compatibility, release and rollback planning; only verify PASS counts as complete.",
+        }
         return _respond(msg_id, response) if has_id else None
     if method == "ping":
         return _respond(msg_id, {}) if has_id else None
@@ -564,12 +564,12 @@ def handle_message(message: dict[str, Any], default_project: str) -> dict[str, A
     if method == "tools/call":
         name = str(params.get("name") or "")
         if name not in TOOL_SCHEMAS:
-            return _respond(msg_id, error={"code": -32602, "message": f"Unknown tool: {name}"})
+            return _respond(msg_id, error={"code": -32602, "message": f"Unknown tool: {name}"}) if has_id else None
         arguments = params.get("arguments", {})
         if arguments is None:
             arguments = {}
         if not isinstance(arguments, dict):
-            return _respond(msg_id, error={"code": -32602, "message": "Invalid params: tool arguments must be an object"})
+            return _respond(msg_id, error={"code": -32602, "message": "Invalid params: tool arguments must be an object"}) if has_id else None
         try:
             output = call_tool(name, arguments, default_project)
             text = json.dumps(output, ensure_ascii=False, indent=2)
