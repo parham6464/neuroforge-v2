@@ -1511,14 +1511,45 @@ def run_dsi(
     mode_norm = str(mode or "full").lower().strip()
     if mode_norm not in DSI_MODES:
         raise ValueError(f"Unsupported DSI mode: {mode}. Expected one of {', '.join(DSI_MODES)}.")
+    target_path = Path(target).expanduser().resolve() if target else None
+    out_path = Path(output_dir).expanduser().resolve() if output_dir else None
+    cache_path = Path(cache_dir).expanduser().resolve() if cache_dir else None
+    effective_cache = cache_path if cache_path is not None else (out_path / "cache" if out_path else None)
+    raw_source = str(source or "").strip()
+    is_remote_source = bool(re.match(r"^(?:https?://|git@|ssh://)", raw_source, re.I))
+    if is_remote_source and allow_clone:
+        normalized_source = _validate_remote_git_url(raw_source)
+        clone_target = _clone_destination(normalized_source, clone_dir)
+        preflight_writes = [("output_dir", out_path), ("cache_dir", cache_path)]
+        if cache_path is None and effective_cache is not None:
+            preflight_writes.append(("effective_cache", effective_cache))
+        unsafe_preflight: list[str] = []
+        if target_path is not None and _path_is_within(clone_target, target_path):
+            unsafe_preflight.append("remote clone destination is inside the target project")
+        for label, candidate in preflight_writes:
+            if candidate is None:
+                continue
+            if target_path is not None and _path_is_within(candidate, target_path):
+                unsafe_preflight.append(f"{label} is inside the target project")
+            if _path_is_within(candidate, clone_target):
+                unsafe_preflight.append(f"{label} is inside the remote source clone destination")
+        if unsafe_preflight:
+            return {
+                "ok": False,
+                "domain": "DSI",
+                "mode": mode_norm,
+                "error": "unsafe_output_path",
+                "message": "DSI clone, artifact and cache paths must not overlap the target project or source clone; " + "; ".join(unsafe_preflight),
+                "source": raw_source,
+                "target": str(target_path) if target_path else None,
+                "source_modified": False,
+                "target_modified": False,
+                "limitations": ["The unsafe remote clone/write paths were rejected before Trust approval or network access."],
+            }
     acquired = acquire_source(source, clone_dir=clone_dir, allow_clone=allow_clone, approval_id=approval_id, trust_project=trust_project)
     if not acquired.get("ok"):
         return {"ok": False, "domain": "DSI", "mode": mode_norm, "acquisition": acquired, "limitations": ["Remote source was not cloned; explicit approval is required."]}
     src_path = Path(acquired["path"]).resolve()
-    out_path = Path(output_dir).expanduser().resolve() if output_dir else None
-    target_path = Path(target).expanduser().resolve() if target else None
-    cache_path = Path(cache_dir).expanduser().resolve() if cache_dir else None
-    effective_cache = cache_path if cache_path is not None else (out_path / "cache" if out_path else None)
     candidates = [("output_dir", out_path), ("cache_dir", cache_path)]
     if cache_path is None and effective_cache is not None:
         candidates.append(("effective_cache", effective_cache))
