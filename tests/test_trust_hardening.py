@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from neuroforge import dsi, trust
+
+
+class _InteractiveStdin:
+    def isatty(self) -> bool:
+        return True
+
+
+def _high_risk_decision(project: Path) -> dict:
+    return trust.evaluate(
+        project,
+        actor="ai_agent",
+        tool="external.api",
+        action="create external resource",
+        external=True,
+    )
+
+
+def _issue_approval(monkeypatch, project: Path, request_id: str) -> str:
+    monkeypatch.setattr(trust.sys, "stdin", _InteractiveStdin())
+    monkeypatch.setattr(trust.getpass, "getuser", lambda: "test-owner")
+    monkeypatch.setattr("builtins.input", lambda _prompt: f"APPROVE {request_id}")
+    result = trust.approve(project, request_id, acknowledge_critical=True)
+    assert result["ok"] is True, result
+    record = result["approval"]
+    assert record["approval_id"] and record["approval_id"] != request_id
+    assert record["expires_at"]
+    return record["approval_id"]
+
+
+def test_trust_approval_is_explicit_expiring_and_single_use(tmp_path: Path, monkeypatch) -> None:
+    first = _high_risk_decision(tmp_path)
+    assert first["decision"] == "require_approval"
+    request_id = first["request_id"]
+
+    # Merely having an approval in the ledger must not silently authorize calls.
+    approval_id = _issue_approval(monkeypatch, tmp_path, request_id)
+    implicit = _high_risk_decision(tmp_path)
+    assert implicit["decision"] == "require_approval"
+
+    approved = trust.evaluate(
+        tmp_path, actor="ai_agent", tool="external.api",
+        action="create external resource", external=True, approval_id=approval_id,
+    )
+    assert approved["allowed"] is True
+
+    replay = trust.evaluate(
+        tmp_path, actor="ai_agent", tool="external.api",
+        action="create external resource", external=True, approval_id=approval_id,
+    )
+    assert replay["decision"] == "require_approval"
+    assert any("already been consumed" in reason for reason in replay["risk_reasons"])
+
+
+def test_trust_approval_cannot_be_replayed_concurrently(tmp_path: Path, monkeypatch) -> None:
+    pending = _high_risk_decision(tmp_path)
+    approval_id = _issue_approval(monkeypatch, tmp_path, pending["request_id"])
+
+    def consume() -> dict:
+        return trust.evaluate(
+            tmp_path, actor="ai_agent", tool="external.api",
+            action="create external resource", external=True, approval_id=approval_id,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _index: consume(), range(2)))
+    assert sum(result["allowed"] is True for result in results) == 1
+    assert sum(result["decision"] == "require_approval" for result in results) == 1
+
+
+def test_trust_approval_is_bound_to_exact_operation_and_expiry(tmp_path: Path, monkeypatch) -> None:
+    pending = _high_risk_decision(tmp_path)
+    approval_id = _issue_approval(monkeypatch, tmp_path, pending["request_id"])
+
+    changed = trust.evaluate(
+        tmp_path, actor="ai_agent", tool="external.api",
+        action="delete external resource", external=True, approval_id=approval_id,
+    )
+    assert changed["decision"] == "require_approval"
+
+    # Expired approvals are ignored even if their operation fingerprint matches.
+    second = _high_risk_decision(tmp_path)
+    approvals = tmp_path / ".neuroforge" / "trust" / "approvals.jsonl"
+    expired = {
+        "approval_id": "expired-token",
+        "request_id": second["request_id"],
+        "approved_by": "test-owner",
+        "approved_at": "2000-01-01T00:00:00Z",
+        "expires_at": "2000-01-01T00:10:00Z",
+        "acknowledge_critical": True,
+    }
+    approvals.parent.mkdir(parents=True, exist_ok=True)
+    with approvals.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(expired) + "\n")
+    result = trust.evaluate(
+        tmp_path, actor="ai_agent", tool="external.api",
+        action="create external resource", external=True, approval_id="expired-token",
+    )
+    assert result["decision"] == "require_approval"
+    assert any("expired" in reason for reason in result["risk_reasons"])
+
+
+def test_dsi_remote_url_policy_rejects_non_github_and_ambiguous_urls(tmp_path: Path) -> None:
+    assert dsi._validate_remote_git_url("https://github.com/example/project.git") == "https://github.com/example/project.git"
+    assert dsi._validate_remote_git_url("https://github.com/example/project") == "https://github.com/example/project"
+
+    blocked = [
+        "https://127.0.0.1/owner/repo.git",
+        "https://169.254.169.254/latest/meta-data",
+        "https://github.com.evil.example/owner/repo.git",
+        "https://github.com@127.0.0.1/owner/repo.git",
+        "https://user:pass@github.com/owner/repo.git",
+        "https://github.com:8443/owner/repo.git",
+        "https://github.com/owner/repo.git?redirect=http://127.0.0.1",
+        "https://github.com/owner/repo.git#fragment",
+        "https://github.com/owner%2Frepo.git",
+        "ssh://git@github.com/owner/repo.git",
+        "git@github.com:owner/repo.git",
+    ]
+    for value in blocked:
+        try:
+            dsi._validate_remote_git_url(value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"unsafe remote URL was accepted: {value}")
+
+    for value in ("https://127.0.0.1/owner/repo.git", "https://github.com.evil.example/owner/repo.git"):
+        try:
+            dsi.acquire_source(value, clone_dir=tmp_path / "clones", allow_clone=True, trust_project=tmp_path)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"unsafe source should be rejected before clone: {value}")
+    assert not (tmp_path / "clones").exists()
