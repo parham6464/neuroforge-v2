@@ -96,7 +96,7 @@ def _norm_text(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").strip().lower())
 
 
-def classify_task(task: str, *, risk: str | None = None, complexity: str | None = None, task_type: str | None = None, files: list[str] | None = None) -> dict[str, Any]:
+def classify_task(task: str, *, risk: str | None = None, complexity: str | None = None, task_type: str | None = None, files: list[str] | str | Path | None = None) -> dict[str, Any]:
     """Classify from the task itself only — never from workload size/position/deadline."""
     text = str(task or "").strip()
     low = text.lower()
@@ -167,7 +167,7 @@ def _default_checks(typ: str) -> dict[str, list[str]]:
     }
 
 
-def quality_contract(task: str, *, acceptance: list[str] | None = None, files: list[str] | None = None, risk: str | None = None, complexity: str | None = None, task_type: str | None = None) -> dict[str, Any]:
+def quality_contract(task: str, *, acceptance: list[str] | None = None, files: list[str] | str | Path | None = None, risk: str | None = None, complexity: str | None = None, task_type: str | None = None) -> dict[str, Any]:
     """Build the workload-invariant quality contract for ONE task."""
     text = str(task or "").strip()
     if files is None:
@@ -1047,7 +1047,7 @@ def resume_from_handoff(project: str | Path) -> dict[str, Any]:
 # ---------------------------------------------------------------------------------------------
 
 
-def delegation_contract(task: str, *, agent: str = "", role: str = "", scope_files: list[str] | None = None, acceptance: list[str] | None = None, risk: str | None = None, complexity: str | None = None) -> dict[str, Any]:
+def delegation_contract(task: str, *, agent: str = "", role: str = "", scope_files: list[str] | str | Path | None = None, acceptance: list[str] | None = None, risk: str | None = None, complexity: str | None = None) -> dict[str, Any]:
     if scope_files is None:
         raw_scope_files = []
     elif isinstance(scope_files, (str, Path)):
