@@ -142,6 +142,8 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     assert cross_operation["decision"] == "require_approval"
     unknown_actor = trust.evaluate(project, actor="unregistered_agent", tool="fs.read", action="read", path="app/calc.py")
     assert unknown_actor["decision"] == "deny"
+    spoofed_owner = trust.evaluate(project, actor="human_owner", tool="deploy.publish", action="publish production")
+    assert spoofed_owner["decision"] == "deny"
     missing_tool = trust.evaluate(project, actor="ai_agent", action="read", path="app/calc.py")
     assert missing_tool["decision"] == "deny"
     # Environment and external side-effect context are part of the approval identity.
