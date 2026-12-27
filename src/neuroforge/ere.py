@@ -492,17 +492,17 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes a database constraint and weakens enforced data integrity"}
         if not op:
         if not op:
-            match = re.search(r"^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?[`"\\[]?([\\w.]+)[`"\\]]?\\s+drop\\s+primary\\s+key\\b", low)
+            match = re.search(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+drop\s+primary\s+key\b', low)
             if match:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": "PRIMARY KEY", "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes the table primary key and weakens enforced data integrity"}
         if not op:
-            match = re.search(r"^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?[`"\\[]?([\\w.]+)[`"\\]]?\\s+drop\\s+(?:index|key)\\s+(?:if\\s+exists\\s+)?[`"\\[]?([\\w]+)", low)
+            match = re.search(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+drop\s+(?:index|key)\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)', low)
             if match:
                 op = {"op": "DROP_INDEX", "table": match.group(1), "index": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
-            match = re.search(r"^\s*drop\s+index\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
+        if not op:
+            match = re.search(r'^\s*drop\s+index\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)', low)
             if match:
                 op = {"op": "DROP_INDEX", "index": match.group(1), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
-        if not op:
             match = re.search(r"^\s*drop\s+view\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_VIEW", "view": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a database view that may be consumed by application code"}
