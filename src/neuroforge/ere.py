@@ -525,8 +525,24 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             op = {"op": "DATA_BACKFILL_OR_MUTATION", "line": line, "destructive": "delete" in low[:10], "risk": "MEDIUM", "reason": "data mutation/backfill must be idempotent and reversible or forward-fixable"}
         if not op:
             op = {"op": "OTHER_SQL", "line": line, "destructive": False, "risk": "LOW", "reason": "no destructive DDL pattern detected"}
+        additional_ops: list[dict[str, Any]] = []
+        alter_table = re.match(r"^\\s*alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?[`\\"\\[]?([\\w.]+)", low)
+        if alter_table:
+            table_name = alter_table.group(1)
+            for extra_drop in re.finditer(r",\\s*drop\\s+column\\s+(?:if\\s+exists\\s+)?[`\\"\\[]?([\\w]+)", low):
+                column_name = extra_drop.group(1)
+                if op.get("op") == "DROP_COLUMN" and op.get("column") == column_name:
+                    continue
+                additional_ops.append({
+                    "op": "DROP_COLUMN", "table": table_name, "column": column_name,
+                    "line": line, "destructive": True, "risk": "HIGH",
+                    "reason": "drops a column and its stored data in a multi-action ALTER TABLE statement",
+                })
         op["source"] = source
         ops.append(op)
+        for extra_op in additional_ops:
+            extra_op["source"] = source
+            ops.append(extra_op)
     order = {"LOW": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
     risk = max((item.get("risk", "LOW") for item in ops), key=lambda value: order.get(value, 0), default="LOW")
     destructive = any(item.get("destructive") for item in ops)
