@@ -251,6 +251,12 @@ def _classify_operation(op: dict[str, Any]) -> dict[str, Any]:
     field_expr = str(op.get("field_expr") or "")
     sql_ops = {
         "DROP_TABLE": ("destructive", True, "CRITICAL", False, "drops a table and its data"),
+        "TRUNCATE_TABLE": ("destructive", True, "CRITICAL", False, "truncates every row in a table; stored data is lost"),
+        "DROP_DATABASE": ("destructive", True, "CRITICAL", False, "drops an entire database and its data"),
+        "DROP_SCHEMA": ("destructive", True, "CRITICAL", False, "drops a schema and may remove all contained objects"),
+        "DROP_CONSTRAINT": ("lock_or_constraint", False, "MEDIUM", True, "removes a database constraint and weakens enforced data integrity"),
+        "DROP_INDEX": ("lock_or_constraint", False, "MEDIUM", True, "removes an index and may materially change query performance"),
+        "DROP_VIEW": ("breaking", False, "HIGH", True, "drops a database view that may be consumed by application code"),
         "DROP_COLUMN": ("destructive", True, "HIGH", False, "drops a column and its stored data"),
         "RENAME_COLUMN": ("breaking", False, "HIGH", True, "renames a column; legacy code/clients using the old name break"),
         "RENAME_TABLE": ("breaking", False, "HIGH", True, "renames a table; old consumers may break"),
