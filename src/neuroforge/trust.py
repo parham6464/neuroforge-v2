@@ -192,7 +192,7 @@ def _approvals(project: Path) -> list[dict[str, Any]]:
     return read_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", limit=2000)
 
 
-def approve(project: str | Path, request_id: str, *, approved_by: str = "", confirmation: str = "", note: str = "", acknowledge_critical: bool = False) -> dict[str, Any]:
+def approve(project: str | Path, request_id: str, *, approved_by: str = "", note: str = "", acknowledge_critical: bool = False) -> dict[str, Any]:
     """Record an approval only after an interactive local-terminal confirmation."""
     project = Path(project).expanduser().resolve()
     if not sys.stdin.isatty():
@@ -204,6 +204,10 @@ def approve(project: str | Path, request_id: str, *, approved_by: str = "", conf
         return {"ok": False, "error": "approved_by must match the current operating-system user identity."}
     if not request_id or not re.fullmatch(r"[a-f0-9]{32}", request_id):
         return {"ok": False, "error": "A valid operation fingerprint is required."}
+    try:
+        confirmation = input(f"\\nTo confirm this exact Trust approval, type APPROVE {request_id}: ").strip()
+    except (EOFError, OSError):
+        return {"ok": False, "error": "Interactive confirmation was unavailable; no approval was recorded."}
     if confirmation != f"APPROVE {request_id}":
         return {"ok": False, "error": "The interactive confirmation did not match; no approval was recorded."}
     audit = read_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", limit=5000)
