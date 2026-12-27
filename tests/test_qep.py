@@ -576,3 +576,38 @@ def test_qep_concurrent_task_updates_preserve_both_ledger_changes(tmp_path: Path
     ledger = json.loads((project / ".neuroforge" / "qep" / "execution.json").read_text(encoding="utf-8"))
     assert all(ledger["tasks"][tid]["evidence"] for tid in ("A", "B"))
 
+
+
+def test_qep_handoff_blocks_paths_outside_project_and_symlink_escapes(tmp_path: Path) -> None:
+    project = tmp_path / "handoff-boundary"
+    project.mkdir()
+    outside = tmp_path / "outside-secret.txt"
+    outside.write_text("do not fingerprint outside project", encoding="utf-8")
+    inside = project / "safe.txt"
+    inside.write_text("safe project file", encoding="utf-8")
+
+    created = qep.create_handoff(project, files_touched=["safe.txt", "../outside-secret.txt", str(outside)])
+    tracked = created["handoff"]["files_tracked"]
+    assert tracked["safe.txt"]["exists"] is True
+    assert tracked["../outside-secret.txt"] == {"exists": False, "blocked": "outside_project"}
+    assert tracked[str(outside)] == {"exists": False, "blocked": "outside_project"}
+
+    link = project / "outside-link.txt"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        return  # Symlink creation may be unavailable on restricted Windows runners.
+    linked = qep.create_handoff(project, files_touched=["outside-link.txt"])
+    assert linked["handoff"]["files_tracked"]["outside-link.txt"] == {"exists": False, "blocked": "outside_project"}
+
+    handoff_path = project / ".neuroforge" / "qep" / "handoff.json"
+    handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+    handoff["files_tracked"] = {
+        "../outside-secret.txt": {"exists": True, "sha256": "forged"},
+        str(outside): {"exists": True, "sha256": "forged"},
+        "outside-link.txt": {"exists": True, "sha256": "forged"},
+    }
+    handoff_path.write_text(json.dumps(handoff), encoding="utf-8")
+    resumed = qep.resume_from_handoff(project)
+    assert set(resumed["changed_files_since_handoff"]) == {"../outside-secret.txt", str(outside), "outside-link.txt"}
+    assert set(resumed["missing_files_since_handoff"]) == {"../outside-secret.txt", str(outside), "outside-link.txt"}
