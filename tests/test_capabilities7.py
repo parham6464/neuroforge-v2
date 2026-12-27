@@ -64,6 +64,8 @@ def test_observability_records_verify_evaluates_from_evidence_and_detects_false_
 
     passed = run_verify(project, label="passing", test_cmd="exit 0")
     assert passed["status"] == "PASS"
+    passed_event = next(event for event in observability.load_events(project) if event["kind"] == "verify.result" and event["data"].get("label") == "passing")
+    assert passed_event["data"]["source"] == "neuroforge.verify.run"
     verified = observability.evaluate(project)
     assert verified["evaluation"] == "VERIFIED" and verified["verified"] is True
     supported = observability.record_claim(project, "task-supported", "The tested workflow passes", evidence_refs=[passed["evidence_file"]], verified=True)
