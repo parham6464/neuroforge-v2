@@ -252,7 +252,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
             return {"ok": False, "error": "dsi requires a local source path or Git URL."}
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", source.rstrip("/\\").replace("\\", "/").split("/")[-1].removesuffix(".git")) or "source"
         out_dir = args.get("output_dir") or str(project_path / ".neuroforge" / "dsi" / slug)
-        return dsi.run_dsi(source, target=args.get("target"), mode=str(args.get("mode") or "full"), select=args.get("select") or [], output_dir=out_dir, allow_clone=bool(args.get("allow_clone")), approval_id=str(args.get("approval_id") or ""))
+        return dsi.run_dsi(source, target=args.get("target"), mode=str(args.get("mode") or "full"), select=args.get("select") or [], output_dir=out_dir, allow_clone=bool(args.get("allow_clone")), approval_id=str(args.get("approval_id") or ""), trust_project=project_path)
     if name == "pesm":
         action = str(args.get("action") or "scope")
         if action == "baseline":
