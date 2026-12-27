@@ -287,17 +287,19 @@ def _summarize(event: dict[str, Any]) -> str:
 def report(project: str | Path) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
     events = load_events(project)
-    verifies = _verify_events(events)
+    all_verifies = _verify_events(events)
+    verifies = [e for e in all_verifies if (e.get("data") or {}).get("source") == "neuroforge.verify.run"]
+    external_assertions = len(all_verifies) - len(verifies)
     statuses = Counter((e.get("data") or {}).get("gate") or (e.get("data") or {}).get("status") for e in verifies)
     evaluation = evaluate(project)
     patterns = detect_patterns(project)
     out = {
         "ok": True, "domain": "Observability", "project": str(project), "ledger": str(_ledger(project)),
-        "events_total": len(events), "verify_runs": len(verifies), "gate_statuses": dict(statuses),
+        "events_total": len(events), "verify_runs": len(verifies), "external_verification_assertions": external_assertions, "gate_statuses": dict(statuses),
         "latest_evaluation": evaluation,
         "verified_rate": round(sum(1 for e in verifies if (e.get("data") or {}).get("gate") == "PASS") / len(verifies), 3) if verifies else None,
         "patterns": patterns.get("patterns") or [],
-        "evaluation_integrity": ["Task completion != verified success.", "Only executed checks in the ledger count as evidence.", "Missing ledger evidence => UNVERIFIED."],
+        "evaluation_integrity": ["Task completion != verified success.", "Only results emitted by neuroforge.verify.run count as trusted execution evidence.", "External verification assertions are visible but do not satisfy verification.", "Missing trusted ledger evidence => UNVERIFIED."],
     }
     write_json(project / ".neuroforge" / "obs" / "evaluation.json", {"generated_at": now(), "report": out})
     return out
