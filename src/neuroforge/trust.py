@@ -11,9 +11,13 @@ from __future__ import annotations
 import getpass
 import hashlib
 import json
+import os
 import re
 import shlex
 import sys
+import uuid
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -189,11 +193,83 @@ def _request_key(payload: dict[str, Any]) -> str:
 
 
 def _approvals(project: Path) -> list[dict[str, Any]]:
-    return read_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", limit=2000)
+    return read_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", limit=10000)
+
+
+@contextmanager
+def _approval_lock(project: Path):
+    """Serialize approval issuance/consumption across threads and processes."""
+    lock_path = project / ".neuroforge" / "trust" / ".approvals.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _parse_timestamp(value: str) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+    except (TypeError, ValueError):
+        return None
+
+
+def _consume_approval(project: Path, request_id: str, approval_id: str, *, critical: bool) -> tuple[dict[str, Any] | None, str]:
+    """Atomically validate and consume a single-use, short-lived approval."""
+    if not approval_id:
+        return None, "An explicit approval_id is required; a recorded approval is never applied implicitly."
+    with _approval_lock(project):
+        approvals = _approvals(project)
+        matched = next(
+            (item for item in reversed(approvals)
+             if item.get("request_id") == request_id and item.get("approval_id") == approval_id),
+            None,
+        )
+        if not matched:
+            return None, "approval_id does not identify an approval for this exact operation."
+        expires = _parse_timestamp(matched.get("expires_at", ""))
+        if expires is None or datetime.now(UTC) >= expires:
+            return None, "The approval is expired or has no valid expiry; request a new approval."
+        if critical and not matched.get("acknowledge_critical"):
+            return None, "The approval did not explicitly acknowledge CRITICAL impact."
+        consumed_path = project / ".neuroforge" / "trust" / "consumed_approvals.jsonl"
+        consumed = read_jsonl(consumed_path, limit=10000)
+        if any(item.get("approval_id") == approval_id for item in consumed):
+            return None, "This approval has already been consumed."
+        append_jsonl(consumed_path, {
+            "approval_id": approval_id,
+            "request_id": request_id,
+            "consumed_at": now(),
+        })
+        append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {
+            "ts": now(), "event": "approval.consumed", "approval_id": approval_id,
+            "request_id": request_id, "approved_by": matched.get("approved_by"),
+        })
+        return matched, ""
 
 
 def approve(project: str | Path, request_id: str, *, approved_by: str = "", note: str = "", acknowledge_critical: bool = False) -> dict[str, Any]:
-    """Record an approval only after an interactive local-terminal confirmation."""
+    """Issue a short-lived, single-use approval after interactive local confirmation."""
     project = Path(project).expanduser().resolve()
     if not sys.stdin.isatty():
         return {"ok": False, "error": "Human approval requires an interactive local terminal; API, MCP and non-interactive callers cannot self-approve."}
@@ -205,24 +281,43 @@ def approve(project: str | Path, request_id: str, *, approved_by: str = "", note
     if not request_id or not re.fullmatch(r"[a-f0-9]{32}", request_id):
         return {"ok": False, "error": "A valid operation fingerprint is required."}
     try:
-        confirmation = input(f"\\nTo confirm this exact Trust approval, type APPROVE {request_id}: ").strip()
+        confirmation = input(f"\nTo confirm this exact Trust approval, type APPROVE {request_id}: ").strip()
     except (EOFError, OSError):
         return {"ok": False, "error": "Interactive confirmation was unavailable; no approval was recorded."}
     if confirmation != f"APPROVE {request_id}":
         return {"ok": False, "error": "The interactive confirmation did not match; no approval was recorded."}
-    audit = read_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", limit=5000)
-    pending = any(
-        item.get("event") == "policy.evaluate"
-        and item.get("decision") == "require_approval"
-        and item.get("request_id") == request_id
-        for item in audit
-    )
-    if not pending:
-        return {"ok": False, "error": "No matching outstanding Trust evaluation was found in this project's audit log."}
-    record = {"request_id": request_id, "approved_by": owner, "approved_at": now(), "note": redact(note, 300), "acknowledge_critical": bool(acknowledge_critical)}
-    append_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", record)
-    append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {"ts": now(), "event": "approval.recorded", "request_id": request_id, "approved_by": owner, "acknowledge_critical": bool(acknowledge_critical)})
-    return {"ok": True, "approval": record, "note": "Approval is scoped to this exact operation fingerprint and confirmed by the local terminal user."}
+    with _approval_lock(project):
+        audit = read_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", limit=10000)
+        pending = any(
+            item.get("event") == "policy.evaluate"
+            and item.get("decision") == "require_approval"
+            and item.get("request_id") == request_id
+            for item in audit
+        )
+        if not pending:
+            return {"ok": False, "error": "No matching Trust evaluation was found in this project's audit log."}
+        issued = datetime.now(UTC)
+        approval_id = uuid.uuid4().hex
+        record = {
+            "approval_id": approval_id,
+            "request_id": request_id,
+            "approved_by": owner,
+            "approved_at": issued.isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "expires_at": (issued + timedelta(minutes=10)).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "note": redact(note, 300),
+            "acknowledge_critical": bool(acknowledge_critical),
+        }
+        append_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", record)
+        append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {
+            "ts": now(), "event": "approval.recorded", "request_id": request_id,
+            "approval_id": approval_id, "approved_by": owner,
+            "expires_at": record["expires_at"],
+            "acknowledge_critical": bool(acknowledge_critical),
+        })
+    return {
+        "ok": True, "approval": record,
+        "note": "Approval is bound to the exact operation, expires in 10 minutes, and can be consumed once.",
+    }
 
 
 def evaluate(
@@ -277,21 +372,14 @@ def evaluate(
         decision = "require_approval"
     if decision == "require_approval":
         key = _request_key(payload)
-        approvals = _approvals(project)
-        # An approval record must always match this exact operation fingerprint.
-        # approval_id is only a confirmation handle; it must never authorize a
-        # different operation merely because it references some other approval.
-        matched = next((a for a in reversed(approvals) if a.get("request_id") == key), None)
-        if approval_id and approval_id != key:
-            matched = None
-            reasons.insert(0, "approval_id does not match the current operation fingerprint")
-        if matched and (cls["risk_level"] < 3 or matched.get("acknowledge_critical")):
+        matched, approval_error = _consume_approval(
+            project, key, approval_id, critical=cls["risk_level"] >= 3,
+        )
+        if matched:
             decision = "allow"
-            reasons.insert(0, f"approved by {matched.get('approved_by')} at {matched.get('approved_at')}")
-        elif matched and cls["risk_level"] >= 3 and not matched.get("acknowledge_critical"):
-            reasons.insert(0, "existing approval did not acknowledge CRITICAL impact")
-        elif approval_id and not matched:
-            reasons.insert(0, "approval_id was not found in the trust approval log")
+            reasons.insert(0, f"approved by {matched.get('approved_by')} at {matched.get('approved_at')}; approval consumed")
+        elif approval_error:
+            reasons.insert(0, approval_error)
     request_id = _request_key(payload)
     result = {
         "ok": decision == "allow",
@@ -312,11 +400,15 @@ def evaluate(
         "command_preview": cls["command_preview"],
         "security_principle": "A UI permission is not enforcement: host adapters/agents must honor this decision before acting. Path hiding never replaces authorization.",
     }
-    if not approval_id and decision != "allow" or decision == "allow":
-        try:
-            append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {"ts": now(), "event": "policy.evaluate", "actor": payload["actor"], "tool": cls["tool"], "action": redact(action, 160), "path": cls["path"], "risk": cls["risk"], "decision": decision, "request_id": request_id, "reasons": reasons[:4]})
-        except Exception:
-            pass
+    try:
+        append_jsonl(project / ".neuroforge" / "trust" / "audit.jsonl", {
+            "ts": now(), "event": "policy.evaluate", "actor": payload["actor"],
+            "tool": cls["tool"], "action": redact(action, 160), "path": cls["path"],
+            "risk": cls["risk"], "decision": decision, "request_id": request_id,
+            "reasons": reasons[:4],
+        })
+    except Exception:
+        pass
     return result
 
 
