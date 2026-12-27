@@ -298,76 +298,225 @@ def _classify_operation(op: dict[str, Any]) -> dict[str, Any]:
     return {"class": "other", "data_loss": False, "risk": "LOW", "reversible": True, "reason": "operation has no detected compatibility impact"}
 
 
+def _split_sql_statements(sql: str) -> list[tuple[str, int]]:
+    """Split SQL without treating comment markers or semicolons inside literals as syntax."""
+    source = str(sql or "")
+    statements: list[tuple[str, int]] = []
+    buffer: list[str] = []
+    line = 1
+    statement_line: int | None = None
+    state = ""
+    block_depth = 0
+    dollar_delimiter = ""
+    i = 0
+
+    def finish_statement() -> None:
+        nonlocal statement_line
+        statement = "".join(buffer).strip()
+        if statement and statement_line is not None:
+            statements.append((statement, statement_line))
+        buffer.clear()
+        statement_line = None
+
+    while i < len(source):
+        ch = source[i]
+        nxt = source[i + 1] if i + 1 < len(source) else ""
+
+        if state == "line_comment":
+            if ch == "\n":
+                buffer.append("\n")
+                line += 1
+                state = ""
+            else:
+                buffer.append(" ")
+            i += 1
+            continue
+
+        if state == "block_comment":
+            if source.startswith("/*", i):
+                buffer.extend((" ", " "))
+                block_depth += 1
+                i += 2
+            elif source.startswith("*/", i):
+                buffer.extend((" ", " "))
+                block_depth -= 1
+                i += 2
+                if block_depth == 0:
+                    state = ""
+            else:
+                buffer.append("\n" if ch == "\n" else " ")
+                if ch == "\n":
+                    line += 1
+                i += 1
+            continue
+
+        if state == "single_quote":
+            if ch == "\\" and nxt:
+                buffer.append(" ")
+                buffer.append("\n" if nxt == "\n" else " ")
+                if nxt == "\n":
+                    line += 1
+                i += 2
+            elif ch == "'" and nxt == "'":
+                buffer.extend((" ", " "))
+                i += 2
+            elif ch == "'":
+                buffer.append(" ")
+                state = ""
+                i += 1
+            else:
+                buffer.append("\n" if ch == "\n" else " ")
+                if ch == "\n":
+                    line += 1
+                i += 1
+            continue
+
+        if state in {"double_quote", "backtick", "bracket"}:
+            closing = "]" if state == "bracket" else ("`" if state == "backtick" else '"')
+            if ch == closing and nxt == closing:
+                buffer.extend((ch, nxt))
+                i += 2
+            elif ch == closing:
+                buffer.append(ch)
+                state = ""
+                i += 1
+            else:
+                buffer.append(ch)
+                if ch == "\n":
+                    line += 1
+                i += 1
+            continue
+
+        if state == "dollar_quote":
+            if source.startswith(dollar_delimiter, i):
+                buffer.extend(" " for _ in dollar_delimiter)
+                i += len(dollar_delimiter)
+                state = ""
+                dollar_delimiter = ""
+            else:
+                buffer.append("\n" if ch == "\n" else " ")
+                if ch == "\n":
+                    line += 1
+                i += 1
+            continue
+
+        if source.startswith("--", i):
+            buffer.extend((" ", " "))
+            state = "line_comment"
+            i += 2
+            continue
+        if source.startswith("/*", i):
+            buffer.extend((" ", " "))
+            state = "block_comment"
+            block_depth = 1
+            i += 2
+            continue
+        if ch == "'":
+            buffer.append(" ")
+            state = "single_quote"
+            i += 1
+            continue
+        if ch == '"':
+            if statement_line is None:
+                statement_line = line
+            buffer.append(ch)
+            state = "double_quote"
+            i += 1
+            continue
+        if ch == "`":
+            if statement_line is None:
+                statement_line = line
+            buffer.append(ch)
+            state = "backtick"
+            i += 1
+            continue
+        if ch == "[":
+            if statement_line is None:
+                statement_line = line
+            buffer.append(ch)
+            state = "bracket"
+            i += 1
+            continue
+        if ch == "$":
+            dollar_match = re.match(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$", source[i:])
+            if dollar_match:
+                dollar_delimiter = dollar_match.group(0)
+                buffer.extend(" " for _ in dollar_delimiter)
+                state = "dollar_quote"
+                i += len(dollar_delimiter)
+                continue
+        if ch == ";":
+            finish_statement()
+            i += 1
+            continue
+
+        if not ch.isspace() and statement_line is None:
+            statement_line = line
+        buffer.append(ch)
+        if ch == "\n":
+            line += 1
+        i += 1
+
+    finish_statement()
+    return statements
+
+
 def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
-    text = re.sub(
-        r"--[^\n]*|/\*.*?\*/",
-        lambda match: " " + "\n" * match.group(0).count("\n"),
-        sql or "",
-        flags=re.S,
-    )
     ops: list[dict[str, Any]] = []
-    statements = [
-        (
-            match.group(0).strip(),
-            text.count("\n", 0, match.start() + len(match.group(0)) - len(match.group(0).lstrip())) + 1,
-        )
-        for match in re.finditer(r"[^;]+(?:;|$)", text)
-        if match.group(0).strip()
-    ]
+    statements = _split_sql_statements(sql)
     for stmt, line in statements:
         low = stmt.lower()
         op: dict[str, Any] | None = None
-        match = re.search(r"drop\s+table\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
+        match = re.search(r"^\s*drop\s+table\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
         if match:
             op = {"op": "DROP_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table and its data"}
         if not op:
-            match = re.search(r"drop\s+database\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+database\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_DATABASE", "database": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops an entire database and its data"}
         if not op:
-            match = re.search(r"drop\s+schema\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+schema\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_SCHEMA", "schema": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a schema and may remove all contained objects"}
         if not op:
-            match = re.search(r"truncate\s+(?:table\s+)?(?:only\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*truncate\s+(?:table\s+)?(?:only\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "TRUNCATE_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "truncates every row in a table; stored data is lost"}
         if not op:
-            match = re.search(r"drop\s+column\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+column\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
-                table_m = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)", low)
-                op = {"op": "DROP_COLUMN", "table": (table_m.group(1) if table_m else ""), "column": match.group(1), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
+                op = {"op": "DROP_COLUMN", "table": match.group(1), "column": match.group(2), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
         if not op:
-            match = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.]+)\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes a database constraint and weakens enforced data integrity"}
         if not op:
-            match = re.search(r"drop\s+index\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+index\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_INDEX", "index": match.group(1), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
         if not op:
-            match = re.search(r"drop\s+view\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+view\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_VIEW", "view": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a database view that may be consumed by application code"}
         if not op:
-            match = re.search(r"rename\s+column\s+[`\"\[]?([\w]+)[`\"\]]?\s+to\s+[`\"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+rename\s+column\s+[`\"\[]?([\w]+)[`\"\]]?\s+to\s+[`\"\[]?([\w]+)", low)
             if match:
-                op = {"op": "RENAME_COLUMN", "column": match.group(1), "new_column": match.group(2), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a column; legacy code/clients using the old name break"}
+                op = {"op": "RENAME_COLUMN", "table": match.group(1), "column": match.group(2), "new_column": match.group(3), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a column; legacy code/clients using the old name break"}
         if not op:
-            match = re.search(r"alter\s+(?:table\s+)?(?:[`\"\[]?([\w.]+)[`\"\]]?\s+)?(?:alter\s+)?column\s+[`\"\[]?([\w]+)[`\"\]]?\s+(?:set\s+data\s+)?type\s+([\w()\s,]+)", low)
+            match = re.search(r"^\s*alter\s+(?:table\s+)?(?:[`\"\[]?([\w.]+)[`\"\]]?\s+)?(?:alter\s+)?column\s+[`\"\[]?([\w]+)[`\"\]]?\s+(?:set\s+data\s+)?type\s+([\w()\s,]+)", low)
             if match:
                 op = {"op": "ALTER_COLUMN_TYPE", "table": match.group(1) or "", "column": match.group(2), "new_type": match.group(3).strip()[:80], "line": line, "destructive": False, "risk": "HIGH", "reason": "changes column type; conversions can fail or break old readers"}
         if not op:
-            match = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+rename\s+to\s+[`\"\[]?([\w.]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+rename\s+to\s+[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "RENAME_TABLE", "table": match.group(1), "new_table": match.group(2), "line": line, "destructive": False, "risk": "HIGH", "reason": "renames a table; old consumers may break"}
         if not op:
-            match = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?[`\"\[]?([\w]+)[`\"\]]?([^;]*)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?[`\"\[]?([\w]+)[`\"\]]?([^;]*)", low)
             if match:
                 rest = match.group(3)
                 non_null = "not null" in rest and "default" not in rest
                 op = {"op": "ADD_COLUMN", "table": match.group(1), "column": match.group(2), "line": line, "destructive": False, "risk": "HIGH" if non_null else "LOW", "reason": "adds a non-null column without default; existing rows need backfill/default" if non_null else "additive column is Expand-compatible"}
-        if not op and re.search(r"create\s+(?:unique\s+)?index", low):
+        if not op and re.search(r"^\s*create\s+(?:unique\s+)?index", low):
             op = {"op": "CREATE_INDEX", "line": line, "destructive": False, "risk": "MEDIUM", "reason": "index creation can lock writes on large tables; rehearse and plan online/concurrent creation"}
         if not op and re.search(r"^\s*create\s+table", low):
             name_m = re.search(r"create\s+table\s+(?:if\s+not\s+exists\s+)?[`\"\[]?([\w.]+)", low)
