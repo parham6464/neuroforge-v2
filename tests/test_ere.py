@@ -194,6 +194,9 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert drop_view["operations"][0]["op"] == "DROP_VIEW"
     assert drop_view["risk"] == "HIGH" and drop_view["data_loss"] is False
 
+    multiline = ere.analyze_sql_text("-- schema cleanup\n\nTRUNCATE TABLE orders;\n\nDROP VIEW active_orders;")
+    assert [op["line"] for op in multiline["operations"]] == [3, 5]
+
     django_dir = tmp_path / "django_irreversible"
     _write(django_dir / "migrations" / "0001_data.py", "from django.db import migrations\n\n\ndef forward(apps, schema_editor):\n    pass\n\n\nclass Migration(migrations.Migration):\n    operations = [migrations.RunPython(forward)]\n")
     data_schema = ere.analyze_schema(django_dir)
