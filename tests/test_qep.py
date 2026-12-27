@@ -727,6 +727,28 @@ def test_qep_refuses_to_overwrite_active_execution(tmp_path: Path) -> None:
     next_execution = qep.start_execution(project, [{"id": "B", "title": "Implement billing endpoint"}], request="second")
     assert next_execution["ok"] is True and next_execution["execution_id"] != execution_id
 
+def test_qep_update_task_uses_process_local_thread_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = tmp_path / "thread-guard"
+    project.mkdir()
+    assert qep.start_execution(project, [{"id": "A", "title": "Implement module A"}])["ok"] is True
+
+    class TrackingGuard:
+        entered = 0
+
+        def __enter__(self):
+            self.entered += 1
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+    guard = TrackingGuard()
+    monkeypatch.setattr(qep, "_EXECUTION_THREAD_LOCK", guard)
+    result = qep.update_task(project, "A", "IMPLEMENTED", evidence=["module A written"])
+    assert result["ok"] is True
+    assert guard.entered == 1
+
+
 def test_qep_concurrent_task_updates_preserve_both_ledger_changes(tmp_path: Path) -> None:
     project = tmp_path / "concurrent"
     project.mkdir()
