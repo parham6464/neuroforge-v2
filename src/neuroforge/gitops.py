@@ -73,6 +73,13 @@ def _operations_in_progress(project: Path) -> list[str]:
     return sorted(set(out))
 
 
+def _is_internal_state_path(value: str) -> bool:
+    normalized = str(value or "").replace("\\", "/")
+    if normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized == ".neuroforge" or normalized.startswith(".neuroforge/")
+
+
 def _porcelain(project: Path) -> list[dict[str, str]]:
     res = _git(project, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
     if not res["ok"]:
@@ -91,7 +98,12 @@ def _porcelain(project: Path) -> list[dict[str, str]]:
         if code[0] in {"R", "C"} and index < len(parts):
             original = parts[index]
             index += 1
-        rows.append({"code": code, "path": path.replace("\\", "/"), "original": original.replace("\\", "/")})
+        normalized_path = path.replace("\\", "/")
+        normalized_original = original.replace("\\", "/")
+        # Untracked NeuroForge state is runtime/audit data, never project source.
+        if code == "??" and _is_internal_state_path(normalized_path):
+            continue
+        rows.append({"code": code, "path": normalized_path, "original": normalized_original})
     return rows
 
 
@@ -204,6 +216,8 @@ def _checkpoint_state_fingerprint(project: Path) -> tuple[str | None, str]:
     else:
         return None, "Could not read the current Git HEAD or unborn branch."
     rows = _porcelain(project)
+    if any(_is_internal_state_path(row.get("path", "")) or _is_internal_state_path(row.get("original", "")) for row in rows):
+        return None, "Tracked .neuroforge runtime state is protected and cannot be included in a Git checkpoint."
     paths: set[str] = set()
     for row in rows:
         if row.get("path"):
@@ -304,7 +318,7 @@ def create_checkpoint(
             "request_id": decision.get("request_id"),
             "trust_decision": decision,
         }
-    add = _git(project, ["add", "-A"])
+    add = _git(project, ["add", "-A", "--", ".", ":(exclude).neuroforge/**"])
     if not add["ok"]:
         return {"ok": False, "error": "git add failed: " + add["stderr"].strip()[:300]}
     staged_fingerprint, fingerprint_error = _checkpoint_state_fingerprint(project)
@@ -353,6 +367,8 @@ def restore(
         return {"ok": False, "error": "Not a Git repository."}
     if st.get("operations_in_progress"):
         return {"ok": False, "error": "A Git operation is in progress; finish or abort it before restoring.", "operations_in_progress": st["operations_in_progress"]}
+    if any(_is_internal_state_path(row.get("path", "")) or _is_internal_state_path(row.get("original", "")) for row in _porcelain(project)):
+        return {"ok": False, "error": "Restore is blocked because NeuroForge runtime state is tracked by Git; protect it outside the repository before restoring."}
     resolved = _git(project, ["rev-parse", "--verify", f"{ref}^{{commit}}"])
     if not resolved["ok"]:
         return {"ok": False, "error": f"Unknown commit ref: {ref}"}
@@ -419,7 +435,7 @@ def restore(
         }
     backup_sha = ""
     if keep_backup and st.get("dirty"):
-        stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}"], timeout=60)
+        stash = _git(project, ["stash", "push", "--include-untracked", "-m", f"neuroforge-safety-backup-{now()}", "--", ".", ":(exclude).neuroforge/**"], timeout=60)
         if not stash["ok"]:
             return {"ok": False, "error": "Could not create the safety stash of uncommitted work; refusing destructive restore: " + stash["stderr"].strip()[:300], "preview": preview}
         backup_sha = _git(project, ["rev-parse", "stash@{0}"])["stdout"].strip()
