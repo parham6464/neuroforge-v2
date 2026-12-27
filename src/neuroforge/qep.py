@@ -535,7 +535,7 @@ def _start_execution_unlocked(project: str | Path, tasks: list[Any], *, capacity
                 return {"ok": True, "domain": "QEP", "action": "resume", "execution_id": existing["execution_id"], "paused": existing["paused"], "summary": _summary(existing), "path": str(_qep_dir(project) / "execution.json"), "batches": plan["batches"], "task_ids": list(planned_tasks)}
         return {"ok": False, "domain": "QEP", "error": "active_execution_exists: resume or explicitly resolve the current execution before starting another.", "execution_id": existing.get("execution_id"), "summary": _summary(existing)}
     execution = {
-        "schema": "qep-execution/v1", "execution_id": "qep-" + uuid.uuid4().hex[:10],
+        "schema": "qep-execution/v1", "execution_id": "qep-" + uuid.uuid4().hex,
         "created_at": now(), "project": str(project), "request": clip(request, 600), "capacity": plan["capacity"], "paused": plan["paused"],
         "plan": {k: plan[k] for k in ("task_count", "capacity", "effective_parallelism", "paused", "pause_reason", "batches", "cycles", "dependency_errors", "scheduling_rules", "workload_invariant")},
         "tasks": {
