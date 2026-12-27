@@ -168,6 +168,35 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert sql_schema["legacy_dependencies"], "static references to dropped columns must be detected"
     assert sql_schema["backup_verified"] is True and sql_schema["rollback"]["rollback_verdict"] == "NOT_VERIFIED"
 
+    # Destructive DDL that does not use DROP TABLE must never fall through as low risk.
+    truncate = ere.analyze_sql_text("TRUNCATE TABLE public.orders RESTART IDENTITY CASCADE;")
+    assert truncate["operations"][0]["op"] == "TRUNCATE_TABLE"
+    assert truncate["risk"] == "CRITICAL" and truncate["destructive"] is True and truncate["data_loss"] is True
+    assert truncate["reversible"] is False
+
+    drop_database = ere.analyze_sql_text("DROP DATABASE IF EXISTS production;")
+    assert drop_database["operations"][0]["op"] == "DROP_DATABASE"
+    assert drop_database["risk"] == "CRITICAL" and drop_database["data_loss"] is True
+
+    drop_schema = ere.analyze_sql_text("DROP SCHEMA IF EXISTS tenant_data CASCADE;")
+    assert drop_schema["operations"][0]["op"] == "DROP_SCHEMA"
+    assert drop_schema["risk"] == "CRITICAL" and drop_schema["data_loss"] is True
+
+    drop_constraint = ere.analyze_sql_text("ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_total_check;")
+    assert drop_constraint["operations"][0]["op"] == "DROP_CONSTRAINT"
+    assert drop_constraint["risk"] == "MEDIUM" and drop_constraint["data_loss"] is False
+
+    drop_index = ere.analyze_sql_text("DROP INDEX IF EXISTS idx_orders_created;")
+    assert drop_index["operations"][0]["op"] == "DROP_INDEX"
+    assert drop_index["risk"] == "MEDIUM" and drop_index["data_loss"] is False
+
+    drop_view = ere.analyze_sql_text("DROP VIEW IF EXISTS active_orders;")
+    assert drop_view["operations"][0]["op"] == "DROP_VIEW"
+    assert drop_view["risk"] == "HIGH" and drop_view["data_loss"] is False
+
+    multiline = ere.analyze_sql_text("-- schema cleanup\n\nTRUNCATE TABLE orders;\n\nDROP VIEW active_orders;")
+    assert [op["line"] for op in multiline["operations"]] == [3, 5]
+
     django_dir = tmp_path / "django_irreversible"
     _write(django_dir / "migrations" / "0001_data.py", "from django.db import migrations\n\n\ndef forward(apps, schema_editor):\n    pass\n\n\nclass Migration(migrations.Migration):\n    operations = [migrations.RunPython(forward)]\n")
     data_schema = ere.analyze_schema(django_dir)

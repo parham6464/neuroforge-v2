@@ -251,6 +251,12 @@ def _classify_operation(op: dict[str, Any]) -> dict[str, Any]:
     field_expr = str(op.get("field_expr") or "")
     sql_ops = {
         "DROP_TABLE": ("destructive", True, "CRITICAL", False, "drops a table and its data"),
+        "TRUNCATE_TABLE": ("destructive", True, "CRITICAL", False, "truncates every row in a table; stored data is lost"),
+        "DROP_DATABASE": ("destructive", True, "CRITICAL", False, "drops an entire database and its data"),
+        "DROP_SCHEMA": ("destructive", True, "CRITICAL", False, "drops a schema and may remove all contained objects"),
+        "DROP_CONSTRAINT": ("lock_or_constraint", False, "MEDIUM", True, "removes a database constraint and weakens enforced data integrity"),
+        "DROP_INDEX": ("lock_or_constraint", False, "MEDIUM", True, "removes an index and may materially change query performance"),
+        "DROP_VIEW": ("breaking", False, "HIGH", True, "drops a database view that may be consumed by application code"),
         "DROP_COLUMN": ("destructive", True, "HIGH", False, "drops a column and its stored data"),
         "RENAME_COLUMN": ("breaking", False, "HIGH", True, "renames a column; legacy code/clients using the old name break"),
         "RENAME_TABLE": ("breaking", False, "HIGH", True, "renames a table; old consumers may break"),
@@ -293,21 +299,56 @@ def _classify_operation(op: dict[str, Any]) -> dict[str, Any]:
 
 
 def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
-    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql or "", flags=re.S)
+    text = re.sub(
+        r"--[^\n]*|/\*.*?\*/",
+        lambda match: " " + "\n" * match.group(0).count("\n"),
+        sql or "",
+        flags=re.S,
+    )
     ops: list[dict[str, Any]] = []
-    statements = [part.strip() for part in text.split(";") if part.strip()]
-    for stmt in statements:
+    statements = [
+        (
+            match.group(0).strip(),
+            text.count("\n", 0, match.start() + len(match.group(0)) - len(match.group(0).lstrip())) + 1,
+        )
+        for match in re.finditer(r"[^;]+(?:;|$)", text)
+        if match.group(0).strip()
+    ]
+    for stmt, line in statements:
         low = stmt.lower()
-        line = 1
         op: dict[str, Any] | None = None
         match = re.search(r"drop\s+table\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
         if match:
             op = {"op": "DROP_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table and its data"}
         if not op:
+            match = re.search(r"drop\s+database\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_DATABASE", "database": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops an entire database and its data"}
+        if not op:
+            match = re.search(r"drop\s+schema\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_SCHEMA", "schema": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a schema and may remove all contained objects"}
+        if not op:
+            match = re.search(r"truncate\s+(?:table\s+)?(?:only\s+)?([\w.]+)", low)
+            if match:
+                op = {"op": "TRUNCATE_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "truncates every row in a table; stored data is lost"}
+        if not op:
             match = re.search(r"drop\s+column\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
                 table_m = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)", low)
                 op = {"op": "DROP_COLUMN", "table": (table_m.group(1) if table_m else ""), "column": match.group(1), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a column and its stored data"}
+        if not op:
+            match = re.search(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.]+)\s+drop\s+(?:constraint|foreign\s+key)\s+(?:if\s+exists\s+)?([\w]+)", low)
+            if match:
+                op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes a database constraint and weakens enforced data integrity"}
+        if not op:
+            match = re.search(r"drop\s+index\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_INDEX", "index": match.group(1), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
+        if not op:
+            match = re.search(r"drop\s+view\s+(?:if\s+exists\s+)?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_VIEW", "view": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a database view that may be consumed by application code"}
         if not op:
             match = re.search(r"rename\s+column\s+[`\"\[]?([\w]+)[`\"\]]?\s+to\s+[`\"\[]?([\w]+)", low)
             if match:
