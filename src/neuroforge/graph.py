@@ -415,7 +415,7 @@ def status(project_path: str | Path) -> dict[str, Any]:
 
 
 def write_html(graph: dict[str, Any], output: str | Path) -> str:
-    out = safe_neuroforge_path(Path(output).expanduser().resolve())
+    out = safe_neuroforge_path(Path(output).expanduser())
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_html(graph), encoding="utf-8")
     return str(out)
