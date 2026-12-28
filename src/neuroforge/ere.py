@@ -467,42 +467,43 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
     for stmt, line in statements:
         low = stmt.lower()
         op: dict[str, Any] | None = None
-        match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+drop\s+partition\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)", low)
+        match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+partition\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
         if match:
             op = {"op": "DROP_PARTITION", "table": match.group(1), "partition": match.group(2), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table partition and all rows stored in it"}
         if not op:
-            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+truncate\s+partition\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)", low)
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+truncate\s+partition\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)", low)
             if match:
                 op = {"op": "TRUNCATE_PARTITION", "table": match.group(1), "partition": match.group(2), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "truncates every row in a table partition"}
         if not op:
-            match = re.search(r"^\s*drop\s+materialized\s+view\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+materialized\s+view\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_MATERIALIZED_VIEW", "view": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a materialized view and its stored query results"}
         if not op:
-            match = re.search(r"^\s*drop\s+sequence\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+sequence\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_SEQUENCE", "sequence": match.group(1), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a sequence and its current generated-value state"}
         if not op:
-            match = re.search(r"^\s*drop\s+type\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+type\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_TYPE", "type": match.group(1), "line": line, "destructive": "cascade" in low, "risk": "HIGH", "reason": "drops a database type; CASCADE may remove dependent columns or objects"}
         if not op:
-            match = re.search(r"^\s*drop\s+(?:function|procedure)\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+(?:function|procedure)\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 object_type = "FUNCTION" if re.match(r"^\s*drop\s+function", low) else "PROCEDURE"
                 op = {"op": f"DROP_{object_type}", "object": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": f"drops a database {object_type.lower()} used by application code or database workflows"}
         if not op:
-            match = re.search(r"^\s*drop\s+trigger\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+trigger\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_TRIGGER", "trigger": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a trigger and may silently disable database-side behavior"}
         if not op:
-            match = re.search(r"^\s*drop\s+event\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            match = re.search(r"^\s*drop\s+event\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
             if match:
                 op = {"op": "DROP_EVENT", "event": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a scheduled database event"}
         if not op:
-            match = re.search(r"^\s*drop\s+(?:user|role)\s+(?:if\s+exists\s+)?[`"\[]?([\w@.%]+)", low)
+            match = re.search(r"^\s*drop\s+(?:user|role)\s+(?:if\s+exists\s+)?[`\"\[]?([\w@.%]+)", low)
             if match:
                 op = {"op": "DROP_PRINCIPAL", "principal": match.group(1), "line": line, "destructive": "cascade" in low, "risk": "HIGH", "reason": "drops a database user or role and changes access ownership/permissions"}
+        if not op:
         match = re.search(r"^\s*drop\s+table\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
         if match:
             op = {"op": "DROP_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table and its data"}
@@ -527,15 +528,15 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             if match:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes a database constraint and weakens enforced data integrity"}
         if not op:
-            match = re.search(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+drop\s+primary\s+key\b', low)
+            match = re.search(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+primary\s+key\b', low)
             if match:
                 op = {"op": "DROP_CONSTRAINT", "table": match.group(1), "constraint": "PRIMARY KEY", "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes the table primary key and weakens enforced data integrity"}
         if not op:
-            match = re.search(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+drop\s+(?:index|key)\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)', low)
+            match = re.search(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)[`\"\]]?\s+drop\s+(?:index|key)\s+(?:if\s+exists\s+)?[`\"\[]?([\w]+)', low)
             if match:
                 op = {"op": "DROP_INDEX", "table": match.group(1), "index": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
         if not op:
-            match = re.search(r'^\s*drop\s+index\s+(?:concurrently\s+)?(?:if\s+exists\s+)?[`"\[]?([\w.]+)', low)
+            match = re.search(r'^\s*drop\s+index\s+(?:concurrently\s+)?(?:if\s+exists\s+)?[`\"\[]?([\w.]+)', low)
             if match:
                 op = {"op": "DROP_INDEX", "index": match.group(1), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
             match = re.search(r"^\s*drop\s+view\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
@@ -575,10 +576,10 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
         if not op:
             op = {"op": "OTHER_SQL", "line": line, "destructive": False, "risk": "LOW", "reason": "no destructive DDL pattern detected"}
         additional_ops: list[dict[str, Any]] = []
-        alter_table = re.match(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)', low)
+        alter_table = re.match(r'^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`\"\[]?([\w.]+)', low)
         if alter_table:
             table_name = alter_table.group(1)
-            for extra_drop in re.finditer(r',\s*drop\s+(?:column\s+)?(?!constraint\b|foreign\s+key\b|index\b|key\b|primary\s+key\b|check\b|partition\b)(?:if\s+exists\s+)?[`"\[]?([\w]+)', low):
+            for extra_drop in re.finditer(r',\s*drop\s+(?:column\s+)?(?!constraint\b|foreign\s+key\b|index\b|key\b|primary\s+key\b|check\b|partition\b)(?:if\s+exists\s+)?[`\"\[]?([\w]+)', low):
                 column_name = extra_drop.group(1)
                 if op.get("op") == "DROP_COLUMN" and op.get("column") == column_name:
                     continue
