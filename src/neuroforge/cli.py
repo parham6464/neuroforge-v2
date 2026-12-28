@@ -45,7 +45,7 @@ from .mcp import main as mcp_main
 from .mcp import tech_recommend
 from .memory import add_memory, list_memory, search_memory
 from .missions import create_mission, mission_status, protected_paths, resume_mission
-from .nfutil import safe_project_state_path
+from .nfutil import safe_neuroforge_path, safe_project_state_path
 from .paths import workspace_root
 from .planner import build_plan, plan_summary_text
 from .project import (
@@ -1592,7 +1592,10 @@ def main(argv: list[str] | None = None) -> int:
             items = []
             if folder.is_dir():
                 for path in sorted(folder.glob("*.md")):
-                    text = path.read_text(encoding="utf-8", errors="replace")
+                    try:
+                        text = safe_neuroforge_path(path).read_text(encoding="utf-8", errors="replace")
+                    except (OSError, ValueError):
+                        continue
                     if args.query and args.query.lower() not in text.lower():
                         continue
                     items.append({"title": path.stem, "path": str(path), "excerpt": " ".join(text.split())[:400]})
