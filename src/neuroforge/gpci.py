@@ -16,11 +16,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .nfutil import safe_project_state_path
 from typing import Any
 
 from . import gvei
-from .nfutil import clip, now, read, read_json, walk_files, write_json
+from .nfutil import clip, now, read, read_json, walk_files, write_json, safe_project_state_path
 
 GPCI_MODES = ["run", "discover", "features", "requirements", "dependencies", "assess", "verify"]
 
