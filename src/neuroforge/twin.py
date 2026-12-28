@@ -259,11 +259,13 @@ def build_twin(project_path: str | Path, *, force: bool = False, persist: bool =
             mode = "unchanged"
     twin["update"] = {"mode": mode, "forced": bool(force), "previous_generated_at": (previous or {}).get("generated_at"), **changes, "changes_count": sum(len(v) for v in changes.values())}
     twin["incremental_update"] = {"supported": True, "strategy": "fingerprint diff detects added/modified/removed files; affected nodes/edges are recomputed and stale inferred edges dropped; full rebuild when >60% of files changed", "mode": mode}
-    if persist:
+    unchanged = bool(force is False and previous and mode == "unchanged")
+    if persist and not unchanged:
         twin = _write_twin(project, twin)
-    if force is False and previous and mode == "unchanged":
-        # preserve previous artifact untouched; still return fresh stats
+    if unchanged:
+        # Preserve previous artifacts untouched (no rewrite/mtime change); still return fresh stats.
         twin["summary"] = previous.get("stats")
+        twin["outputs"] = previous.get("outputs") or twin.get("outputs")
     return twin
 
 
@@ -316,7 +318,9 @@ def query_twin(project_path: str | Path, query: str, *, limit: int = 15) -> dict
 
 
 def _rel(project: Path, raw: str) -> str:
-    text = str(raw or "").replace("\\", "/").strip().lstrip("./")
+    text = str(raw or "").replace("\\", "/").strip()
+    while text.startswith("./"):
+        text = text[2:]
     if text.startswith("a/") or text.startswith("b/"):
         text = text[2:]
     if Path(text).is_absolute():

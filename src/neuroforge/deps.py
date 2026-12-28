@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -9,15 +10,33 @@ from typing import Any
 MANIFEST_NAMES = ("package.json", "requirements.txt", "pyproject.toml", "pubspec.yaml", "go.mod", "Cargo.toml", "composer.json")
 
 
+SKIP_DIRS = {"node_modules", ".venv", "venv", "dist", "build", ".git", ".hg", ".svn", "vendor", ".neuroforge", "site-packages", "target", "__pycache__"}
+
+
+def _is_link(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    if callable(is_junction):
+        try:
+            return bool(is_junction())
+        except OSError:
+            return True
+    return False
+
+
 def _walk_manifests(project: Path) -> list[Path]:
     found: list[Path] = []
-    for path in project.rglob("*"):
-        if not path.is_file() or path.name not in MANIFEST_NAMES:
-            continue
-        parts = {p.lower() for p in path.relative_to(project).parts[:-1]}
-        if parts & {"node_modules", ".venv", "venv", "dist", "build", ".git", "vendor", ".neuroforge"}:
-            continue
-        found.append(path)
+    for current, dirs, names in os.walk(project, followlinks=False):
+        base = Path(current)
+        dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS and not _is_link(base / d))
+        for name in sorted(names):
+            if name not in MANIFEST_NAMES:
+                continue
+            path = base / name
+            if _is_link(path) or not path.is_file():
+                continue
+            found.append(path)
     return sorted(found)
 
 
@@ -98,9 +117,11 @@ def _parse_manifest(path: Path, rel: str) -> list[dict[str, Any]]:
                     deps.append({"name": match.group(1), "version": ver, "manifest": rel, "section": section, "pinned": not ver.startswith(("^", "any"))})
     elif name == "go.mod":
         for raw in text.splitlines():
-            match = re.match(r"^\s*(?:require\s+)?([a-zA-Z0-9_.\-/]+)\s+(v[0-9][^\s]*)$", raw)
+            line = raw.split("//", 1)[0].strip()
+            match = re.match(r"^(?:require\s+)?([a-zA-Z0-9_.\-/]+)\s+(v[0-9][^\s]*)$", line)
             if match:
-                deps.append({"name": match.group(1), "version": match.group(2), "manifest": rel, "section": "require", "pinned": True})
+                indirect = "indirect" in raw.split("//", 1)[1].lower() if "//" in raw else False
+                deps.append({"name": match.group(1), "version": match.group(2), "manifest": rel, "section": "require", "pinned": True, "indirect": indirect})
     elif name == "Cargo.toml":
         try:
             data = tomllib.loads(text)

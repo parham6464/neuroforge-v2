@@ -46,6 +46,28 @@ def _find_files(project: Path, names: set[str]) -> list[str]:
     return sorted(out)
 
 
+def _read_package_json(project: Path) -> dict[str, Any]:
+    """Read a bounded package.json without crashing on malformed/large/non-object JSON."""
+    pkg = project / "package.json"
+    if not pkg.is_file() or pkg.is_symlink():
+        return {}
+    try:
+        raw = pkg.read_bytes()[:2_000_000]
+        data = json.loads(raw.decode("utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _package_dependencies(data: dict[str, Any]) -> dict[str, Any]:
+    deps: dict[str, Any] = {}
+    for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+        block = data.get(section)
+        if isinstance(block, dict):
+            deps.update(block)
+    return deps
+
+
 def _read_locked_versions(project: Path) -> dict[str, str]:
     versions: dict[str, str] = {}
     req = project / "requirements.txt"
@@ -54,15 +76,13 @@ def _read_locked_versions(project: Path) -> dict[str, str]:
             m = re.match(r"^\s*([A-Za-z0-9_.-]+)\s*==\s*([^\s;#]+)", line)
             if m:
                 versions[m.group(1).lower().replace("_", "-")] = m.group(2)
-    pkg = project / "package.json"
-    if pkg.is_file():
-        try:
-            data = json.loads(read(pkg, 80_000))
-            for section in ("dependencies", "devDependencies"):
-                for name, ver in (data.get(section) or {}).items():
-                    versions[name.lower()] = str(ver)
-        except Exception:
-            pass
+    data = _read_package_json(project)
+    if data:
+        for section in ("dependencies", "devDependencies"):
+            block = data.get(section)
+            if isinstance(block, dict):
+                for name, ver in block.items():
+                    versions[str(name).lower()] = str(ver)
     return versions
 
 
@@ -175,12 +195,7 @@ def build_environment_spec(project_path: str | Path) -> dict[str, Any]:
     if not project.is_dir():
         raise FileNotFoundError(f"Project directory not found: {project}")
     pyproject = read(project / "pyproject.toml", 120_000) if (project / "pyproject.toml").is_file() else ""
-    pkg: dict[str, Any] = {}
-    if (project / "package.json").is_file():
-        try:
-            pkg = json.loads(read(project / "package.json", 120_000))
-        except Exception:
-            pkg = {}
+    pkg = _read_package_json(project)
     pubspec = read(project / "pubspec.yaml", 80_000) if (project / "pubspec.yaml").is_file() else ""
     lockfiles_found = []
     for p in walk_files(project, include_tests=True, max_files=8000):
@@ -399,8 +414,8 @@ def detect_drift(project_path: str | Path, other_manifest: str | Path | dict[str
     for lk in spec["lockfiles"]:
         lock_by_eco.setdefault(lk["ecosystem"], []).append(lk)
     if "package.json" in manifests_files and not lock_by_eco.get("node"):
-        pkg = json.loads(read(project / "package.json", 80_000) or "{}")
-        deps = list((pkg.get("dependencies") or {}).keys()) + list((pkg.get("devDependencies") or {}).keys())
+        pkg = _read_package_json(project)
+        deps = list(_package_dependencies(pkg).keys())
         add("lockfile_missing", "medium" if len(deps) > 3 else "low", "node", f"package.json declares {len(deps)} dependencies but no npm/yarn/pnpm lockfile exists", "Without a lockfile every install can resolve different transitive versions.", "Generate and commit the package manager lockfile; install with npm ci / pnpm --frozen-lockfile.")
     if "pubspec.yaml" in manifests_files and not lock_by_eco.get("dart"):
         add("lockfile_missing", "medium", "dart", "pubspec.yaml exists without pubspec.lock", "Flutter/Dart dependency resolution can drift between machines.", "Run flutter pub get and commit pubspec.lock (not for published libraries).")
@@ -431,12 +446,39 @@ def detect_drift(project_path: str | Path, other_manifest: str | Path | dict[str
     other_norm = None
     if other_manifest is not None:
         other = _normalize_other(project, other_manifest)
-        other_norm = {"os": other.get("os"), "runtimes": other.get("runtimes") or {"python": other.get("python") or {}, "node": other.get("node") or {}}, "lockfiles": {lk.get("path") if isinstance(lk, dict) else str(lk): (lk.get("sha256") if isinstance(lk, dict) else "") for lk in other.get("lockfiles") or []}, "env_keys": (other.get("env") or {}).get("documented_keys") or [], "services": (other.get("database_and_services") or {}).get("detected") or [], "docker_images": sorted({s.get("image") for s in (other.get("docker") or {}).get("compose_services", {}).values() if s.get("image")})}
+        raw_os = other.get("os") if isinstance(other.get("os"), dict) else {}
+        raw_runtimes = other.get("runtimes") if isinstance(other.get("runtimes"), dict) else {
+            "python": other.get("python") if isinstance(other.get("python"), dict) else {},
+            "node": other.get("node") if isinstance(other.get("node"), dict) else {},
+        }
+        raw_env = other.get("env") if isinstance(other.get("env"), dict) else {}
+        raw_services = other.get("database_and_services") if isinstance(other.get("database_and_services"), dict) else {}
+        raw_docker = other.get("docker") if isinstance(other.get("docker"), dict) else {}
+        raw_compose = raw_docker.get("compose_services")
+        compose_services = raw_compose if isinstance(raw_compose, dict) else {}
+        raw_lockfiles = other.get("lockfiles") if isinstance(other.get("lockfiles"), list) else []
+        other_norm = {
+            "os": raw_os,
+            "runtimes": raw_runtimes,
+            "lockfiles": {
+                (str(lk.get("path") or "") if isinstance(lk, dict) else str(lk)): (str(lk.get("sha256") or "") if isinstance(lk, dict) else "")
+                for lk in raw_lockfiles
+            },
+            "env_keys": raw_env.get("documented_keys") if isinstance(raw_env.get("documented_keys"), list) else [],
+            "services": raw_services.get("detected") if isinstance(raw_services.get("detected"), list) else [],
+            "docker_images": sorted({
+                str(service.get("image"))
+                for service in compose_services.values()
+                if isinstance(service, dict) and service.get("image")
+            }),
+        }
         if other_norm["os"] and other_norm["os"].get("system") and other_norm["os"].get("system") != local["os"].get("system"):
             add("runtime_mismatch", "high", "os", f"local OS {local['os'].get('system')} vs other {other_norm['os'].get('system')}", "Operating-system differences change native builds, path handling and available system packages.", "Use the Dockerfile/devcontainer or CI matrix to run on both systems.")
         for rt in ("python", "node", "dart"):
             a = local["runtimes"].get(rt) or {}
-            b = (other_norm["runtimes"] or {}).get(rt) or {}
+            a = a if isinstance(a, dict) else {}
+            b = (other_norm["runtimes"] if isinstance(other_norm.get("runtimes"), dict) else {}).get(rt) or {}
+            b = b if isinstance(b, dict) else {}
             av = {k: v for k, v in a.items() if v and k in {"version_file", "requires_python", "runtime_txt", "engines", "sdk", "docker_image"}}
             bv = {k: v for k, v in b.items() if v and k in {"version_file", "requires_python", "runtime_txt", "engines", "sdk", "docker_image"}}
             if av != bv and (av or bv):

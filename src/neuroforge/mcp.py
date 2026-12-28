@@ -35,7 +35,7 @@ from .analyzer import analyze_project
 from .impact import analyze_impact
 from .memory import add_memory, search_memory
 from .missions import create_mission, mission_status, resume_mission
-from .nfutil import safe_project_state_path
+from .nfutil import safe_neuroforge_path, safe_project_state_path
 from .planner import build_plan
 from .project import project_maturity
 from .verify import run_verify
@@ -53,7 +53,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "impact": {
         "description": "Static blast radius of changed files or symbols: dependents, affected tests/routes/models, risk and unknowns.",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "files": {"type": "array", "items": {"type": "string"}}, "symbols": {"type": "array", "items": {"type": "string"}}, "depth": {"type": "integer"}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "files": {"type": "array", "items": {"type": "string"}}, "file": {"type": "string"}, "symbols": {"type": "array", "items": {"type": "string"}}, "depth": {"type": "integer"}}},
     },
     "verify": {
         "description": "Run real project checks and evaluate the Quality Gate. Only PASS is complete; evidence is saved under .neuroforge/evidence.",
@@ -61,7 +61,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "dsi": {
         "description": "Deep Source Intelligence: static evidence-backed source inventory, AST/lexical structure and relationship graphs, architecture reconstruction, full feature catalog/evaluation, target mapping and transfer plan. Never executes source code; remote clone requires explicit allow_clone.",
-        "inputSchema": {"type": "object", "properties": {"source": {"type": "string", "description": "Local repository path or Git URL"}, "project": PROJECT_SCHEMA, "target": {"type": "string"}, "mode": {"type": "string", "enum": list(dsi.DSI_MODES)}, "select": {"type": "array", "items": {"type": "string"}}, "output_dir": {"type": "string"}, "allow_clone": {"type": "boolean"}}, "required": ["source"]},
+        "inputSchema": {"type": "object", "properties": {"source": {"type": "string", "description": "Local repository path or Git URL"}, "project": PROJECT_SCHEMA, "target": {"type": "string"}, "mode": {"type": "string", "enum": list(dsi.DSI_MODES)}, "select": {"type": "array", "items": {"type": "string"}}, "output_dir": {"type": "string"}, "allow_clone": {"type": "boolean"}, "approval_id": {"type": "string"}}, "required": ["source"]},
     },
     "pesm": {
         "description": "Precision Engineering & Safe Modification: change-scope map with conventions/impact/production safety, baseline snapshot, and post-edit diff/scope audit. Default for modifications: understand broadly, modify narrowly, verify, audit.",
@@ -69,7 +69,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "aeaf": {
         "description": "Adaptive Exploration & Anti-Fixation: persist exploration state, classify/compare strategies, detect fixation from contextual signals, trigger independent reasoning/reset, manage hypotheses/experiments and assess genuine vs unsupported impossibility.",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["init", "status", "attempt", "evaluate", "reset", "revisit", "hypothesis", "experiment", "perspective", "impossible"]}, "task_id": {"type": "string"}, "objective": {"type": "string"}, "domain": {"type": "string"}, "description": {"type": "string"}, "family": {"type": "string"}, "level": {"type": "string"}, "result": {"type": "string"}, "error_cause": {"type": "string"}, "progress": {"type": "number"}, "evidence": {"type": "array", "items": {"type": "string"}}, "new_evidence": {"type": "array", "items": {"type": "string"}}, "hypothesis_id": {"type": "string"}, "reason": {"type": "string"}, "conditions_changed": {"type": "string"}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["init", "status", "attempt", "evaluate", "reset", "revisit", "hypothesis", "experiment", "perspective", "impossible", "constraint", "assumption", "contradiction", "limitation"]}, "task_id": {"type": "string"}, "objective": {"type": "string"}, "domain": {"type": "string"}, "description": {"type": "string"}, "proposal": {"type": "string"}, "why": {"type": "string"}, "family": {"type": "string"}, "level": {"type": "string"}, "result": {"type": "string"}, "error_cause": {"type": "string"}, "progress": {"type": "number"}, "evidence": {"type": "array", "items": {"type": "string"}}, "new_evidence": {"type": "array", "items": {"type": "string"}}, "hypothesis_id": {"type": "string"}, "assumption_id": {"type": "string"}, "target": {"type": "string"}, "expected": {"type": "string"}, "actual": {"type": "string"}, "decision": {"type": "string"}, "scope": {"type": "string"}, "reason": {"type": "string"}, "conditions_changed": {"type": "string"}, "constraint": {"type": ["string", "array"], "items": {"type": "string"}}, "explicit": {"type": "boolean"}, "source": {"type": "string"}, "confidence": {"type": "number"}, "rejected": {"type": "boolean"}, "search_boundary": {"type": "string"}, "metrics": {"type": "object"}, "limit": {"type": "integer"}}},
     },
     "pxi": {
         "description": "Product Experience Intelligence: reconstruct product context, discover broad implicit opportunities without premature filtering, run evidence-based Product Quality Audit, build category-appropriate validation plans and a scoped execution plan that preserves deferred/authorization-gated opportunities.",
@@ -137,7 +137,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "trust": {
         "description": "Secure Execution & Trust Boundary: risk classification (LOW/MEDIUM/HIGH/CRITICAL), actor/tool permission decisions with approvals, path/command policies, untrusted-content injection scan, manifest and audit log.",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["classify", "evaluate", "manifest", "scan-content", "audit-log", "approve", "posture"]}, "actor": {"type": "string"}, "tool": {"type": "string"}, "operation": {"type": "string"}, "path": {"type": "string"}, "command": {"type": "string"}, "network": {"type": "string"}, "external": {"type": "boolean"}, "environment": {"type": "string"}, "approval_id": {"type": "string"}, "content": {"type": "string"}, "limit": {"type": "integer"}, "request_id": {"type": "string"}, "approved_by": {"type": "string"}, "note": {"type": "string"}, "acknowledge_critical": {"type": "boolean"}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["classify", "evaluate", "manifest", "scan-content", "audit-log", "approve", "posture"]}, "actor": {"type": "string"}, "tool": {"type": "string"}, "operation": {"type": "string"}, "action_text": {"type": "string"}, "path": {"type": "string"}, "command": {"type": "string"}, "network": {"type": "string"}, "external": {"type": "boolean"}, "environment": {"type": "string"}, "approval_id": {"type": "string"}, "content": {"type": "string"}, "limit": {"type": "integer"}, "request_id": {"type": "string"}, "approved_by": {"type": "string"}, "note": {"type": "string"}, "acknowledge_critical": {"type": "boolean"}}},
     },
     "twin": {
         "description": "Project Digital Twin: persisted incremental representation of files, symbols, routes, models, tests and cross-layer links with EXTRACTED/INFERRED confidence, staleness, query and layered impact analysis.",
@@ -149,7 +149,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "repro": {
         "description": "Engineering Reproducibility: secret-free environment manifest (runtime, lockfiles, package managers, Docker/CI, env key names), declaration drift detection between environments, symptom diagnosis and reproduction report.",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["manifest", "drift", "diagnose", "report"]}, "other": {"type": "object"}, "symptom": {"type": "string"}, "output_dir": {"type": "string"}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": ["manifest", "drift", "diagnose", "report"]}, "other": {"type": ["object", "string"]}, "symptom": {"type": "string"}, "output_dir": {"type": "string"}}},
     },
     "arch": {
         "description": "Technical Debt & Architecture Health: circular dependencies, coupling, god objects, complexity, duplicate logic, dead-code candidates, missing tests, dependency risks and workaround comments with transparent prioritization and durable debt lifecycle.",
@@ -169,7 +169,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "gvei": {
         "description": "Game Visual & Experience Intelligence: classify visual intent (quality/photorealism/naturalism/cinematic/stylization/detail/performance), structure references by role without fabricating image analysis, maintain a per-project Visual Bible, detect engine (Godot/Unreal/Unity), produce cheap-first engine-aware visual plans and gap analysis, and gate validation on real before/after output evidence.",
-        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(gvei.GVEI_MODES)}, "request": {"type": "string"}, "references": {"type": "array", "items": {"type": "object"}}, "current": {"type": "object"}, "target": {"type": "object"}, "engine_change_requested": {"type": "boolean"}, "bible_patch": {"type": "object"}, "approved_by": {"type": "string"}, "validation": {"type": "object"}, "output_dir": {"type": "string"}}},
+        "inputSchema": {"type": "object", "properties": {"project": PROJECT_SCHEMA, "action": {"type": "string", "enum": list(gvei.GVEI_MODES)}, "request": {"type": "string"}, "references": {"type": "array", "items": {"type": "object"}}, "current": {"type": "object"}, "target": {"type": "object"}, "engine_change_requested": {"type": "boolean"}, "engine_change": {"type": "boolean"}, "bible_patch": {"type": "object"}, "approved_by": {"type": "string"}, "validation": {"type": "object"}, "output_dir": {"type": "string"}}},
     },
     "gpci": {
         "description": "Game Product Completeness Intelligence: discover game product context from request+repo, build a genre/platform/dialogue/multiplayer-aware feature matrix (REQUIRED/STRONGLY_RECOMMENDED/OPTIONAL/CONDITIONAL/NOT_APPLICABLE/NEEDS_USER_DECISION), detect dependencies before settings, distinguish static implementation from functional verification, record evidence-gated verification, and write GAME_PRODUCT_REQUIREMENTS artifact. Never calls a menu option implemented or verified without evidence.",
@@ -212,14 +212,23 @@ def tech_recommend(layer: str, product: str) -> dict[str, Any]:
 
 
 def _research_latest(project: str, query: str) -> dict[str, Any]:
-    folder = Path(project) / ".neuroforge" / "research"
     items: list[dict[str, str]] = []
+    try:
+        folder = safe_project_state_path(project, "research")
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "query": query, "items": [], "error": f"Research folder is unsafe: {exc}", "note": "Local radar notes only; no network fetch was performed."}
     if folder.is_dir():
         for path in sorted(folder.glob("*.md")):
-            text = path.read_text(encoding="utf-8", errors="replace")
+            try:
+                safe_path = safe_neuroforge_path(path)
+                if not safe_path.is_file():
+                    continue
+                text = safe_path.read_text(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                continue
             if query and query.lower() not in text.lower():
                 continue
-            items.append({"title": path.stem, "path": str(path), "excerpt": " ".join(text.split())[:400]})
+            items.append({"title": path.stem, "path": str(safe_path), "excerpt": " ".join(text.split())[:400]})
     return {"ok": True, "query": query, "items": items, "note": "Local radar notes only; no network fetch was performed."}
 
 
@@ -264,36 +273,103 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
     if name == "aeaf":
         action = str(args.get("action") or "status")
         task_id = str(args.get("task_id") or "default")
+        raw_constraint = args.get("constraint")
+        constraints = [raw_constraint] if isinstance(raw_constraint, str) else list(raw_constraint or []) if isinstance(raw_constraint, list) else []
         if action == "init":
             state = aeaf.new_state(str(args.get("objective") or "Continue the task"), task_id=task_id, domain=str(args.get("domain") or "general"))
+            for text in constraints:
+                aeaf.add_constraint(state, str(text), explicit=bool(args.get("explicit")), source=str(args.get("source") or ("user" if args.get("explicit") else "agent")), confidence=float(args.get("confidence") if args.get("confidence") is not None else 0.5))
             return {"ok": True, "state": state, "saved": aeaf.save_state(project, state, task_id)}
         try:
             state = aeaf.load_state(project, task_id)
         except FileNotFoundError:
             objective = str(args.get("objective") or args.get("description") or "")
-            if not objective:
+            if not objective and action not in {"constraint", "contradiction", "limitation"}:
                 return {"ok": False, "error": "No AEAF state found; call action=init with an objective first."}
-            state = aeaf.new_state(objective, task_id=task_id, domain=str(args.get("domain") or "general"))
+            state = aeaf.new_state(objective or "Continue the task", task_id=task_id, domain=str(args.get("domain") or "general"))
         if action == "attempt":
-            outcome = aeaf.record_attempt(state, str(args.get("description") or ""), result=str(args.get("result") or "failed"), family=str(args.get("family") or ""), level=args.get("level"), error_cause=str(args.get("error_cause") or ""), progress=args.get("progress"), evidence=list(args.get("evidence") or []), hypothesis_id=str(args.get("hypothesis_id") or ""), new_evidence=list(args.get("new_evidence") or []))
+            outcome = aeaf.record_attempt(
+                state, str(args.get("description") or ""),
+                result=str(args.get("result") or "failed"), family=str(args.get("family") or ""),
+                level=args.get("level"), error_cause=str(args.get("error_cause") or ""),
+                progress=args.get("progress"), evidence=list(args.get("evidence") or []),
+                hypothesis_id=str(args.get("hypothesis_id") or ""),
+                metrics=args.get("metrics") if isinstance(args.get("metrics"), dict) else None,
+                new_evidence=list(args.get("new_evidence") or []),
+            )
             outcome["saved"] = aeaf.save_state(project, state, task_id)
             return outcome
         if action == "reset":
             brief = aeaf.generate_reset_brief(state)
             return {"ok": True, "brief": brief, "mode_transition": brief["mode_transition"], "saved": aeaf.save_state(project, state, task_id)}
         if action == "revisit":
-            result = aeaf.revisit_strategy(state, str(args.get("target") or args.get("hypothesis_id") or ""), reason=str(args.get("reason") or ""), new_evidence=list(args.get("new_evidence") or []), conditions_changed=str(args.get("conditions_changed") or ""))
+            result = aeaf.revisit_strategy(
+                state, str(args.get("target") or args.get("hypothesis_id") or ""),
+                reason=str(args.get("reason") or ""), new_evidence=list(args.get("new_evidence") or []),
+                conditions_changed=str(args.get("conditions_changed") or ""),
+                confidence=args.get("confidence") if isinstance(args.get("confidence"), (int, float)) else None,
+            )
+            if result.get("ok"):
+                result["saved"] = aeaf.save_state(project, state, task_id)
             return result
         if action == "hypothesis":
-            hyp = aeaf.add_hypothesis(state, str(args.get("description") or ""), str(args.get("reason") or ""), strategy_family=str(args.get("family") or ""), evidence=list(args.get("evidence") or []))
+            hyp = aeaf.add_hypothesis(
+                state, str(args.get("description") or args.get("proposal") or ""),
+                str(args.get("reason") or args.get("why") or ""),
+                strategy_family=str(args.get("family") or ""),
+                evidence=list(args.get("evidence") or []),
+                expected=str(args.get("expected") or ""),
+            )
             return {"ok": True, "hypothesis": hyp, "saved": aeaf.save_state(project, state, task_id)}
         if action == "experiment":
             if not args.get("hypothesis_id"):
                 return {"ok": False, "error": "experiment requires hypothesis_id."}
-            hyp = aeaf.record_experiment(state, str(args["hypothesis_id"]), description=str(args.get("description") or ""), expected=str(args.get("expected") or ""), actual=str(args.get("actual") or ""), result=str(args.get("result") or "failed"), decision=args.get("decision"), scope=str(args.get("scope") or ""), evidence=list(args.get("evidence") or []))
+            hyp = aeaf.record_experiment(
+                state, str(args["hypothesis_id"]), description=str(args.get("description") or ""),
+                expected=str(args.get("expected") or ""), actual=str(args.get("actual") or ""),
+                result=str(args.get("result") or "failed"), decision=args.get("decision"),
+                scope=str(args.get("scope") or ""),
+                confidence=args.get("confidence") if isinstance(args.get("confidence"), (int, float)) else None,
+                evidence=list(args.get("evidence") or []),
+            )
             return {"ok": True, "hypothesis": hyp, "saved": aeaf.save_state(project, state, task_id)}
+        if action == "constraint":
+            texts = [str(item) for item in constraints if str(item).strip()]
+            if not texts and args.get("description"):
+                texts = [str(args.get("description"))]
+            if not texts:
+                return {"ok": False, "error": "constraint action requires constraint text or description."}
+            added = [
+                aeaf.add_constraint(state, text, explicit=bool(args.get("explicit")), source=str(args.get("source") or "agent"), confidence=float(args.get("confidence") if args.get("confidence") is not None else 0.5))
+                for text in texts
+            ]
+            return {"ok": True, "constraints": added, "constraint": added[-1], "saved": aeaf.save_state(project, state, task_id)}
+        if action == "assumption":
+            if not args.get("assumption_id"):
+                return {"ok": False, "error": "assumption action requires assumption_id."}
+            item = aeaf.update_assumption(
+                state, str(args["assumption_id"]), text=args.get("description"),
+                confidence=args.get("confidence") if isinstance(args.get("confidence"), (int, float)) else None,
+                rejected=True if args.get("rejected") else None, reason=str(args.get("reason") or ""),
+            )
+            return {"ok": True, "assumption": item, "saved": aeaf.save_state(project, state, task_id)}
+        if action == "contradiction":
+            item = aeaf.record_contradiction(
+                state, str(args.get("description") or ""),
+                evidence=", ".join(str(item) for item in (args.get("evidence") or [])),
+                source=str(args.get("source") or ""),
+            )
+            return {"ok": True, "contradiction": item, "saved": aeaf.save_state(project, state, task_id)}
+        if action == "limitation":
+            result = aeaf.record_verified_limitation(
+                state, str(args.get("description") or ""), evidence=list(args.get("evidence") or []),
+                search_boundary=str(args.get("search_boundary") or ""),
+            )
+            if result.get("ok"):
+                result["saved"] = aeaf.save_state(project, state, task_id)
+            return result
         if action == "perspective":
-            return {"ok": True, "perspectives": aeaf.multi_perspective(state)}
+            return {"ok": True, "perspectives": aeaf.multi_perspective(state, limit=int(args.get("limit") or 6))}
         if action == "impossible":
             return {"ok": True, "impossibility": aeaf.impossibility_assessment(state), "assessment": aeaf.assess_exploration(state)}
         return {"ok": True, "state": state, "assessment": aeaf.assess_exploration(state), "impossibility": aeaf.impossibility_assessment(state)}
@@ -388,7 +464,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
         if action == "classify":
             return trust.classify_operation(project, {"tool": args.get("tool"), "action": args.get("operation") or args.get("action_text") or "", "path": args.get("path"), "command": args.get("command"), "network": args.get("network"), "external": bool(args.get("external")), "environment": args.get("environment")})
         if action == "evaluate":
-            return trust.evaluate(project, actor=str(args.get("actor") or "ai_agent"), tool=str(args.get("tool") or ""), action=str(args.get("operation") or ""), path=str(args.get("path") or ""), command=str(args.get("command") or ""), network=str(args.get("network") or ""), external=bool(args.get("external")), environment=str(args.get("environment") or ""), approval_id=str(args.get("approval_id") or ""))
+            return trust.evaluate(project, actor=str(args.get("actor") or "ai_agent"), tool=str(args.get("tool") or ""), action=str(args.get("operation") or args.get("action_text") or ""), path=str(args.get("path") or ""), command=str(args.get("command") or ""), network=str(args.get("network") or ""), external=bool(args.get("external")), environment=str(args.get("environment") or ""), approval_id=str(args.get("approval_id") or ""))
         if action == "scan-content":
             return trust.scan_untrusted_content(str(args.get("content") or ""), source="mcp")
         if action == "approve":

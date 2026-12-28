@@ -15,7 +15,9 @@ def _norm_rel(path: str, project: Path) -> str:
             raw = candidate.resolve().relative_to(project).as_posix()
     except Exception:
         pass
-    return raw.lstrip("./")
+    while raw.startswith("./"):
+        raw = raw[2:]
+    return raw
 
 
 def analyze_impact(project_path: str | Path, changed_files: list[str], symbols: list[str] | None = None, depth: int = 3) -> dict[str, Any]:

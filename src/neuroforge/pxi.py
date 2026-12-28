@@ -60,14 +60,14 @@ def _project_files(project: Path) -> list[str]:
 def _evidence_line(project: Path, rel: str, pattern: str | None = None, line: int = 1) -> dict[str, Any]:
     path = project / rel
     text = _read(path)
+    lines = text.splitlines()
     if pattern:
         match = re.search(pattern, text, re.I)
         if match:
             line = text.count("\n", 0, match.start()) + 1
-            excerpt = text.splitlines()[line - 1].strip()[:180] if text.splitlines() else ""
+            excerpt = lines[line - 1].strip()[:180] if 0 < line <= len(lines) else ""
             return {"file": rel, "line": line, "excerpt": excerpt, "kind": "source_match", "matched": True}
-    lines = text.splitlines()
-    excerpt = lines[line - 1].strip()[:180] if lines and line <= len(lines) else ""
+    excerpt = lines[line - 1].strip()[:180] if lines and 0 < line <= len(lines) else ""
     return {"file": rel, "line": line, "excerpt": excerpt, "kind": "fallback_context", "matched": False}
 
 
@@ -80,7 +80,8 @@ def _first_evidence(project: Path, patterns: list[str], fallback_file: str = "")
                 rel = path.relative_to(project).as_posix()
                 line = text.count("\n", 0, match.start()) + 1
                 lines = text.splitlines()
-                return [{"file": rel, "line": line, "excerpt": lines[line - 1].strip()[:180] if lines else "", "kind": "source_match", "matched": True}]
+                excerpt = lines[line - 1].strip()[:180] if 0 < line <= len(lines) else ""
+                return [{"file": rel, "line": line, "excerpt": excerpt, "kind": "source_match", "matched": True}]
     if fallback_file and (project / fallback_file).is_file():
         return [_evidence_line(project, fallback_file)]
     files = _project_files(project)
@@ -283,7 +284,13 @@ def _scan_signals(project: Path, scanned: dict[str, Any] | None = None) -> dict[
     texts: dict[str, str] = {}
     for rel in rels:
         path = project / rel
-        if path.suffix.lower() in {*CODE_EXTS, ".tsx", ".jsx", ".html", ".css", ".sql", ".md", ".json", ".yml", ".yaml"} and path.stat().st_size <= 500_000:
+        if path.suffix.lower() not in {*CODE_EXTS, ".tsx", ".jsx", ".html", ".css", ".sql", ".md", ".json", ".yml", ".yaml"}:
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if size <= 500_000:
             texts[rel] = _read(path)
     code_blob = "\n".join(text for rel, text in texts.items() if Path(rel).suffix.lower() != ".md")
     ui_blob = "\n".join(text for rel, text in texts.items() if Path(rel).suffix.lower() in {".tsx", ".jsx", ".html", ".vue", ".svelte", ".css"})
@@ -948,9 +955,22 @@ def quality_audit(
                 status="verified_defect", verification_status="verified_measurement", category="render_performance",
             )
         if not bottlenecks:
-            bottlenecks.append({"metric": "startup_ms", "value": startup, "target": target_startup, "note": "measured values within configured targets"})
+            if isinstance(startup, (int, float)) and not isinstance(startup, bool):
+                bottlenecks.append({"metric": "startup_ms", "value": startup, "target": target_startup, "note": "measured values within configured targets"})
+            elif isinstance(render, (int, float)) and not isinstance(render, bool):
+                bottlenecks.append({"metric": "render_ms", "value": render, "target": target_render, "note": "measured values within configured targets"})
+            elif isinstance(msg_count, (int, float)) and not isinstance(msg_count, bool):
+                bottlenecks.append({"metric": "message_count", "value": msg_count, "note": "measured values within configured targets"})
     else:
-        sizes = {rel: (project / rel).stat().st_size for rel in signals["files"] if (project / rel).is_file()}
+        sizes: dict[str, int] = {}
+        for rel in signals["files"]:
+            path = project / rel
+            if not path.is_file():
+                continue
+            try:
+                sizes[rel] = path.stat().st_size
+            except OSError:
+                continue
         largest = sorted(({"file": rel, "bytes": size} for rel, size in sizes.items()), key=lambda item: (-item["bytes"], item["file"]))[:5]
         baseline = {"status": "static_baseline_only", "file_count": len(signals["files"]), "source_bytes": sum(sizes.values()), "largest_files": largest, "note": "No measured startup/render baseline was supplied; static size only, no runtime numbers invented."}
         _finding(

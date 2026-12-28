@@ -5,6 +5,7 @@ import json
 import re
 from collections import Counter
 from datetime import UTC, date, datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -981,6 +982,50 @@ def _compatible_type(old: list[str], new: list[str]) -> tuple[bool, str]:
     return False, f"type changed from {old_non_null} to {new_non_null}"
 
 
+_FIELD_NAME_FAMILIES: tuple[set[str], ...] = (
+    {"price", "cost", "amount", "total", "fee", "sum", "charge", "subtotal"},
+    {"id", "identifier", "key", "uuid"},
+    {"name", "title", "label"},
+    {"email", "mail"},
+    {"phone", "telephone", "mobile"},
+    {"created", "createdat", "created_on", "createdon"},
+    {"updated", "updatedat", "updated_on", "updatedon"},
+    {"description", "desc", "details"},
+    {"address", "location"},
+    {"status", "state"},
+    {"count", "quantity", "qty"},
+)
+
+
+def _field_name_tokens(value: str) -> set[str]:
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(value or ""))
+    return {token for token in re.split(r"[^a-z0-9]+", spaced.casefold()) if token}
+
+
+def _rename_similarity(old_name: str, new_name: str) -> float:
+    old_norm = re.sub(r"[^a-z0-9]", "", str(old_name).casefold())
+    new_norm = re.sub(r"[^a-z0-9]", "", str(new_name).casefold())
+    if not old_norm or not new_norm:
+        return 0.0
+    if old_norm == new_norm or old_norm in new_norm or new_norm in old_norm:
+        return 1.0
+    score = SequenceMatcher(None, old_norm, new_norm).ratio()
+    common_prefix = 0
+    for left, right in zip(old_norm, new_norm):
+        if left != right:
+            break
+        common_prefix += 1
+    if common_prefix >= 4:
+        score = max(score, 0.75)
+    old_tokens = _field_name_tokens(old_name)
+    new_tokens = _field_name_tokens(new_name)
+    if old_tokens & new_tokens:
+        score = max(score, 0.7)
+    if any((old_tokens & family) and (new_tokens & family) for family in _FIELD_NAME_FAMILIES):
+        score = max(score, 0.8)
+    return score
+
+
 def analyze_contracts(old_schema: Any, new_schema: Any, *, project: str | Path | None = None, direction: str = "response", schema_name: str = "", old_version: str = "", new_version: str = "") -> dict[str, Any]:
     direction = str(direction or "response").lower()
     if direction not in CONTRACT_DIRECTIONS:
@@ -1018,24 +1063,24 @@ def analyze_contracts(old_schema: Any, new_schema: Any, *, project: str | Path |
             continue
         if "." not in old_path and old_path not in {"[]"}:
             candidates = [path for path in added_paths if "." not in path and path not in rename_candidates.values() and set(old_field.get("type") or []) == set(new_fields[path].get("type") or [])]
-            normalized_old = re.sub(r"[^a-z0-9]", "", old_path.lower())
-            if len(candidates) == 1:
-                normalized_new = re.sub(r"[^a-z0-9]", "", candidates[0].lower())
-                if normalized_old and normalized_new and (normalized_old[:4] == normalized_new[:4] or normalized_old in normalized_new or normalized_new in normalized_old or len(candidates) == 1):
-                    rename_candidates[old_path] = candidates[0]
+            scored = [(_rename_similarity(old_path, candidate), candidate) for candidate in candidates]
+            scored = [(score, candidate) for score, candidate in scored if score >= 0.6]
+            if scored:
+                scored.sort(key=lambda item: (-item[0], item[1]))
+                rename_candidates[old_path] = scored[0][1]
     for old_path, old_field in old_fields.items():
         path = old_path
         if old_path not in new_fields:
             if old_path in rename_candidates:
                 new_path = rename_candidates[old_path]
                 removal_breaking = direction == "response" or bool(old_field.get("required")) or new.get("additionalProperties") is False
-                classification = "breaking" if removal_breaking or True else "non_breaking"
-                # A rename without a compatibility adapter is breaking for old consumers/requests.
+                classification = "breaking" if removal_breaking else "non_breaking"
+                # A rename without a compatibility adapter is breaking only when removal breaks old consumers/requests.
                 add(
                     "field_renamed",
                     old_path,
                     classification,
-                    "HIGH",
+                    "HIGH" if classification == "breaking" else "LOW",
                     f"field appears renamed to `{new_path}` without an explicit compatibility guarantee",
                     old_value={"type": old_field.get("type"), "required": old_field.get("required")},
                     new_value={"renamed_to": new_path, "type": new_fields[new_path].get("type")},
@@ -1238,13 +1283,15 @@ def compatibility_matrix(inventory: dict[str, Any] | None, *, contract: dict[str
     versioning_needed = bool((contract or {}).get("versioning_needed"))
     old_label = ((contract or {}).get("contract_versions") or {}).get("old") or "old_contract"
     new_label = ((contract or {}).get("contract_versions") or {}).get("new") or "new_contract"
+    application = (inventory or {}).get("application") or {}
+    backend_version = str(application.get("primary_version") or application.get("version") or "unknown")
     for client in (inventory or {}).get("clients") or []:
         version = str(client.get("version") or "unknown")
         rows.append({
             "client": client.get("name") or client.get("kind") or "client",
             "client_version": version,
             "api_contract": old_label,
-            "backend": ((inventory or {}).get("application") or {}).get("version") or "unknown",
+            "backend": backend_version,
             "compatibility": "requires_adapter_or_upgrade" if versioning_needed else "structurally_compatible_runtime_unverified",
             "basis": "contract diff is breaking" if versioning_needed else "no breaking structural diff in supplied contract",
             "evidence": client.get("evidence") or [],
@@ -1255,14 +1302,14 @@ def compatibility_matrix(inventory: dict[str, Any] | None, *, contract: dict[str
             "client": "contract_probe",
             "client_version": old_label,
             "api_contract": new_label,
-            "backend": ((inventory or {}).get("application") or {}).get("version") or "unknown",
+            "backend": backend_version,
             "compatibility": "breaking_without_adapter" if contract.get("breaking_count") else "compatible_or_review",
             "basis": f"{contract.get('breaking_count', 0)} breaking, {len(contract.get('review_changes') or [])} review change(s)",
             "evidence": [{"kind": "contract_diff", "changes": contract.get("breaking_count", 0)}],
             "runtime_verified": False,
         })
     if not rows:
-        rows.append({"client": "unknown_consumers", "client_version": "unknown", "api_contract": old_label, "backend": "unknown", "compatibility": "unknown_no_client_evidence", "basis": "No client versions were discovered in repository evidence.", "evidence": [], "runtime_verified": False})
+        rows.append({"client": "unknown_consumers", "client_version": "unknown", "api_contract": old_label, "backend": backend_version, "compatibility": "unknown_no_client_evidence", "basis": "No client versions were discovered in repository evidence.", "evidence": [], "runtime_verified": False})
     return {
         "ok": True,
         "domain": "ERE",

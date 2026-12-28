@@ -102,9 +102,20 @@ def _resolve_js_target(source: Path, spec: str, project: Path, existing: set[Pat
         return None
     base = (source.parent / spec).resolve()
     tries = [base]
+    known_exts = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".dart", ".vue", ".svelte"}
     if base.suffix == "":
         for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".dart", ".vue", ".svelte"):
             tries.append(base.with_suffix(ext))
+    else:
+        # Dotted module stems such as ``./user.service`` keep their dots; append
+        # the extension instead of replacing the last dot-suffix.
+        for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".dart", ".vue", ".svelte"):
+            tries.append(Path(str(base) + ext))
+        if base.suffix in {".js", ".jsx", ".mjs", ".cjs"}:
+            stem = base.with_suffix("")
+            for ext in (".ts", ".tsx"):
+                tries.append(Path(str(stem) + ext))
+    if base.suffix == "" or base.suffix not in known_exts:
         for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"):
             tries.append(base / ("index" + ext))
     for candidate in tries:
@@ -145,7 +156,12 @@ def _detect_stack(project: Path, rels: list[str], texts: dict[str, str]) -> dict
             pkg = json.loads(pkg_text)
         except json.JSONDecodeError:
             pkg = {}
-    deps = {**((pkg.get("dependencies") or {}) if isinstance(pkg, dict) else {}), **((pkg.get("devDependencies") or {}) if isinstance(pkg, dict) else {})}
+    deps: dict[str, Any] = {}
+    if isinstance(pkg, dict):
+        for section in ("dependencies", "devDependencies"):
+            block = pkg.get(section)
+            if isinstance(block, dict):
+                deps.update(block)
     if deps:
         if "react" in deps:
             add("React", "react in package.json")

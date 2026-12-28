@@ -99,7 +99,10 @@ def _iter_files(root: Path, max_files: int | None = None) -> tuple[list[Path], d
         kept: list[str] = []
         for name in sorted(dirs):
             if name.startswith(".") or name in SKIP_DIRS or name in {"vendor", "generated", "coverage", "target"}:
-                skipped_dirs.append((rel_dir + "/" + name).lstrip("./"))
+                skipped = rel_dir + "/" + name
+                while skipped.startswith("./"):
+                    skipped = skipped[2:]
+                skipped_dirs.append(skipped)
             else:
                 kept.append(name)
         dirs[:] = kept
@@ -161,6 +164,31 @@ def _clone_destination(normalized_source: str, clone_dir: str | Path | None = No
     return (base / f"{slug}-{identity}").resolve()
 
 
+def _sanitized_git_env() -> dict[str, str]:
+    """Do not inherit Git URL rewrites, custom transports, proxies or prompts."""
+    git_env = os.environ.copy()
+    for key in list(git_env):
+        upper = key.upper()
+        if (
+            key.startswith("GIT_CONFIG_KEY_")
+            or key.startswith("GIT_CONFIG_VALUE_")
+            or upper in {
+                "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE",
+                "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                "GIT_ASKPASS", "SSH_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND",
+                "GIT_SSL_NO_VERIFY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+            }
+        ):
+            git_env.pop(key, None)
+    git_env.update({
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_ALLOW_PROTOCOL": "https",
+    })
+    return git_env
+
+
 def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, allow_clone: bool = False, approval_id: str = "", trust_project: str | Path | None = None) -> dict[str, Any]:
     raw = str(source or "").strip()
     if not raw:
@@ -194,45 +222,32 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
                 "reason": "Remote cloning is blocked until this exact network operation is approved through the local Trust workflow.",
                 "security_note": "No network request was made and no source code was executed.",
             }
+        git_env = _sanitized_git_env()
         # The exact clone destination is part of the Trust approval fingerprint.
         if target.exists():
-            remote = subprocess.run(
-                ["git", "-C", str(target), "remote", "get-url", "origin"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
-            )
+            try:
+                remote = subprocess.run(
+                    ["git", "-C", str(target), "remote", "get-url", "origin"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+                    env=git_env,
+                )
+            except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+                return {"ok": False, "status": "git_unavailable", "source": raw, "path": str(target), "error": f"Could not inspect cached clone: {type(exc).__name__}"}
             actual = (remote.stdout or "").strip().rstrip("/")
             expected = normalized_source.rstrip("/")
             if actual.lower().removesuffix(".git") != expected.lower().removesuffix(".git"):
                 return {"ok": False, "status": "source_identity_mismatch", "source": raw, "path": str(target), "error": "Cached clone origin does not match the requested source; refusing to reuse it."}
             return {"ok": True, "kind": "git", "source": raw, "path": str(target), "cloned": False, "reused": True}
         base.mkdir(parents=True, exist_ok=True)
-        # Do not inherit user/system Git URL rewrites, custom transports, proxies,
-        # terminal prompts, or ambient repository selectors into this network action.
-        git_env = os.environ.copy()
-        for key in list(git_env):
-            upper = key.upper()
-            if (
-                key.startswith("GIT_CONFIG_KEY_")
-                or key.startswith("GIT_CONFIG_VALUE_")
-                or upper in {
-                    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE",
-                    "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                    "GIT_ASKPASS", "SSH_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND",
-                    "GIT_SSL_NO_VERIFY", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-                }
-            ):
-                git_env.pop(key, None)
-        git_env.update({
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_TERMINAL_PROMPT": "0",
-            "GIT_ALLOW_PROTOCOL": "https",
-        })
-        completed = subprocess.run(
-            ["git", "-c", "http.followRedirects=false", "clone", "--depth", "1", "--", normalized_source, str(target)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
-            env=git_env,
-        )
+        try:
+            completed = subprocess.run(
+                ["git", "-c", "http.followRedirects=false", "clone", "--depth", "1", "--", normalized_source, str(target)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+                env=git_env,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            shutil.rmtree(target, ignore_errors=True)
+            return {"ok": False, "status": "clone_failed", "source": raw, "error": f"git clone failed: {type(exc).__name__}", "security_note": "No source code was executed."}
         if completed.returncode != 0:
             shutil.rmtree(target, ignore_errors=True)
             return {"ok": False, "status": "clone_failed", "source": raw, "error": (completed.stderr or completed.stdout or "git clone failed")[:500], "security_note": "No source code was executed."}
@@ -244,10 +259,20 @@ def acquire_source(source: str | Path, *, clone_dir: str | Path | None = None, a
 
 
 def _detect_license(root: Path) -> dict[str, Any]:
-    candidates = sorted(
-        p for p in root.iterdir()
-        if p.is_file() and p.name.upper().split(".")[0] in {"LICENSE", "LICENCE", "COPYING", "NOTICE"} and p.stat().st_size <= 200_000
-    ) if root.is_dir() else []
+    candidates: list[Path] = []
+    if root.is_dir():
+        try:
+            entries = sorted(root.iterdir())
+        except OSError:
+            entries = []
+        for p in entries:
+            if p.is_symlink() or not p.is_file() or p.name.upper().split(".")[0] not in {"LICENSE", "LICENCE", "COPYING", "NOTICE"}:
+                continue
+            try:
+                if p.stat().st_size <= 200_000:
+                    candidates.append(p)
+            except OSError:
+                continue
     texts: list[tuple[str, str]] = []
     for path in candidates:
         texts.append((path.relative_to(root).as_posix(), _safe_text(path)))
@@ -276,7 +301,7 @@ def _detect_license(root: Path) -> dict[str, Any]:
     if not texts:
         for manifest in ("pyproject.toml", "package.json"):
             path = root / manifest
-            if not path.is_file():
+            if path.is_symlink() or not path.is_file():
                 continue
             text = _safe_text(path)
             if manifest == "package.json":
@@ -335,9 +360,10 @@ def _git_metadata(root: Path) -> dict[str, Any]:
     meta: dict[str, Any] = {"is_git_repo": (root / ".git").exists(), "commit": "", "remote": "", "branch": ""}
     if not meta["is_git_repo"]:
         return meta
+    git_env = _sanitized_git_env()
     for key, args in (("commit", ["rev-parse", "HEAD"]), ("branch", ["rev-parse", "--abbrev-ref", "HEAD"]), ("remote", ["remote", "get-url", "origin"])):
         try:
-            completed = subprocess.run(["git", *args], cwd=str(root), capture_output=True, timeout=15, text=True, encoding="utf-8", errors="replace")
+            completed = subprocess.run(["git", *args], cwd=str(root), capture_output=True, timeout=15, text=True, encoding="utf-8", errors="replace", env=git_env)
             meta[key] = completed.stdout.strip() if completed.returncode == 0 else ""
         except Exception:
             meta[key] = ""
@@ -361,7 +387,10 @@ def inventory_source(root: Path) -> dict[str, Any]:
     sizes: dict[str, int] = {}
     digest = hashlib.sha256()
     for path, rel in zip(files, rels, strict=False):
-        raw = path.read_bytes()
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
         sizes[rel] = len(raw)
         digest.update(rel.encode("utf-8") + b"\0" + _sha256_bytes(raw).encode("ascii") + b"\n")
         suffix = path.suffix.lower()
@@ -485,7 +514,7 @@ def _parse_python_ast(rel: str, text: str) -> dict[str, Any]:
         parsed["parse_error"] = f"SyntaxError: {exc.msg} at line {exc.lineno or 0}"
         for match in re.finditer(r"^\s*(?:def|class)\s+([A-Za-z_]\w*)", text, re.M):
             parsed["symbols"].append(match.group(1))
-            if text.lstrip().startswith("def ") or re.match(r"class\s", text):
+            if match.group(0).lstrip().startswith("def "):
                 parsed["functions"].append({"name": match.group(1), "line": text.count("\n", 0, match.start()) + 1, "args": [], "decorators": [], "is_public": _is_public(match.group(1))})
         return parsed
 

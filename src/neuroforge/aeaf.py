@@ -475,7 +475,7 @@ def assess_exploration(state: dict[str, Any]) -> dict[str, Any]:
     same_error_count = 0
     if failed_recent:
         normalized_causes = [_norm(a.get("error_cause")) for a in failed_recent]
-        same_error_count = max(normalized_causes.count(c) for c in normalized_causes if c)
+        same_error_count = max((normalized_causes.count(c) for c in normalized_causes if c), default=0)
     near_same = 0
     for idx, a in enumerate(failed_recent):
         for b in failed_recent[idx + 1 :]:

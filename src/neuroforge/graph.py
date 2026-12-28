@@ -310,7 +310,9 @@ def parse_diff_paths(text: str) -> list[str]:
             path = m.group(m.lastindex or 1).strip()
             if path == "/dev/null" or not path:
                 continue
-            path = path.replace("\\", "/").lstrip("./")
+            path = path.replace("\\", "/")
+            while path.startswith("./"):
+                path = path[2:]
             if path not in found:
                 found.append(path)
     return found
@@ -324,7 +326,9 @@ def _match_nodes(graph: dict[str, Any], candidates: list[str]) -> tuple[list[str
     matched: list[str] = []
     unknown: list[str] = []
     for raw in candidates:
-        candidate = str(raw or "").replace("\\", "/").lstrip("./")
+        candidate = str(raw or "").replace("\\", "/")
+        while candidate.startswith("./"):
+            candidate = candidate[2:]
         if candidate in ids:
             matched.append(candidate)
         elif candidate.startswith("a/") or candidate.startswith("b/"):

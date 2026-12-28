@@ -17,6 +17,7 @@ the browser evidence report passed with ``browser_report``.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -112,7 +113,10 @@ def _parse_color(value: str) -> tuple[tuple[int, int, int], float] | None:
     rgb_match = _RGB_RE.search(raw)
     if rgb_match:
         r, g, b = (max(0, min(255, int(rgb_match.group(i)))) for i in (1, 2, 3))
-        alpha = float(rgb_match.group(4)) if rgb_match.group(4) is not None else 1.0
+        try:
+            alpha = float(rgb_match.group(4)) if rgb_match.group(4) is not None else 1.0
+        except ValueError:
+            return None
         return (r, g, b), alpha
     return None
 
@@ -147,21 +151,35 @@ def _finding(rule_id: str, file: str, line: int, message: str, *, severity: str 
     }
 
 
+def _is_link(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    if callable(is_junction):
+        try:
+            return bool(is_junction())
+        except OSError:
+            return True
+    return False
+
+
 def _iter_files(project: Path) -> list[Path]:
     files: list[Path] = []
-    for path in sorted(project.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in UI_EXTS:
-            continue
-        if any(part in SKIP_DIRS for part in path.relative_to(project).parts[:-1]):
-            continue
-        try:
-            if path.stat().st_size > MAX_FILE_BYTES:
+    for current, dirs, names in os.walk(project, followlinks=False):
+        base = Path(current)
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not _is_link(base / d))
+        for name in sorted(names):
+            path = base / name
+            if path.suffix.lower() not in UI_EXTS or _is_link(path) or not path.is_file():
                 continue
-        except OSError:
-            continue
-        files.append(path)
-        if len(files) >= MAX_FILES:
-            break
+            try:
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    continue
+            except OSError:
+                continue
+            files.append(path)
+            if len(files) >= MAX_FILES:
+                return files
     return files
 
 
@@ -182,7 +200,13 @@ def _scan_css_rule(rel: str, text: str, selector: str, body: str, body_offset: i
                     snippet=body, selector=sel,
                 ))
     size_match = re.search(r"font-size\s*:\s*([0-9.]+)px", body)
-    if size_match and float(size_match.group(1)) < 10.0:
+    size_px: float | None = None
+    if size_match:
+        try:
+            size_px = float(size_match.group(1))
+        except ValueError:
+            size_px = None
+    if size_match and size_px is not None and size_px < 10.0:
         findings.append(_finding(
             "AS-02", rel, _line_of(text, body_offset + size_match.start()),
             f"font-size {size_match.group(1)}px is below 10px; use at least 11-12px for readable UI text.",
@@ -293,12 +317,16 @@ def _load_browser_report(project: Path, report: str | Path | dict[str, Any] | li
         kind = str(item.get("rule") or item.get("kind") or item.get("type") or "").lower()
         severity = str(item.get("severity") or "").lower()
         ratio = item.get("ratio") or item.get("contrast")
-        if kind in {"contrast", "as-09"} or (isinstance(ratio, (int, float)) and ratio < 4.5):
+        try:
+            item_line = int(item.get("line") or 0)
+        except (TypeError, ValueError):
+            item_line = 0
+        if kind in {"contrast", "as-09"} or (isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and ratio < 4.5):
             findings.append(_finding(
                 "AS-09", str(item.get("file") or item.get("url") or "browser"),
-                int(item.get("line") or 0),
+                item_line,
                 f"{item.get('message') or item.get('detail') or 'Rendered contrast below 4.5:1'}"
-                + (f" (ratio {ratio}:1)" if isinstance(ratio, (int, float)) else ""),
+                + (f" (ratio {ratio}:1)" if isinstance(ratio, (int, float)) and not isinstance(ratio, bool) else ""),
                 severity="high",
                 selector=str(item.get("selector") or ""),
                 snippet=str(item.get("text") or item.get("snippet") or ""),
@@ -306,7 +334,7 @@ def _load_browser_report(project: Path, report: str | Path | dict[str, Any] | li
         elif severity in {"high", "medium", "low"} and kind:
             findings.append(_finding(
                 "AS-09", str(item.get("file") or item.get("url") or "browser"),
-                int(item.get("line") or 0),
+                item_line,
                 f"{kind}: {item.get('message') or item.get('detail') or 'browser finding'}",
                 severity="high" if severity == "high" else severity,
                 selector=str(item.get("selector") or ""),
@@ -446,7 +474,18 @@ def run_antislop(
         report_path = safe_project_state_path(root, "antislop", "audit.json")
         if not report_path.is_file():
             return {"ok": True, "status": "not_run", "domain": "NF-24", "upstream": UPSTREAM, "command": "neuroforge antislop audit --project <path> --json"}
-        report = json.loads(report_path.read_text(encoding="utf-8"))
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            if not isinstance(report, dict):
+                raise ValueError("audit report must be a JSON object")
+        except (OSError, ValueError) as exc:
+            return {
+                "ok": False,
+                "status": "invalid_report",
+                "domain": "NF-24",
+                "error": f"Existing anti-slop audit.json is unreadable ({type(exc).__name__}); re-run audit.",
+                "artifact": str(report_path),
+            }
         return {"ok": report.get("gate", {}).get("status") == "PASS", "status": "run", "gate": report.get("gate"), "generated_at": report.get("generated_at"), "artifact": str(report_path)}
     report = audit_project(root, browser_report=browser_report, output_dir=output_dir)
     if request:

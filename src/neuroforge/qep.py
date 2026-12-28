@@ -25,7 +25,6 @@ Core pieces (stdlib only, deterministic):
 """
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import os
@@ -290,15 +289,109 @@ def _normalize_relative_file_path(value: Any, *, allow_directory: bool = False) 
     return normalized, None
 
 
+def _normalize_scope_text(value: str) -> str:
+    text = str(value or "").replace("\\", "/").strip()
+    while text.startswith("./"):
+        text = text[2:]
+    return text
+
+
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    normalized = _normalize_scope_text(pattern).casefold()
+    out: list[str] = ["^"]
+    index = 0
+    while index < len(normalized):
+        char = normalized[index]
+        if char == "*":
+            if index + 1 < len(normalized) and normalized[index + 1] == "*":
+                index += 2
+                if index < len(normalized) and normalized[index] == "/":
+                    out.append("(?:.*/)?")
+                    index += 1
+                else:
+                    out.append(".*")
+                continue
+            out.append("[^/]*")
+        elif char == "?":
+            out.append("[^/]")
+        elif char == "[":
+            end = normalized.find("]", index + 1)
+            if end == -1:
+                out.append(re.escape(char))
+            else:
+                body = normalized[index + 1:end]
+                if body.startswith("!"):
+                    body = "^" + body[1:]
+                out.append("[" + body + "]")
+                index = end
+        else:
+            out.append(re.escape(char))
+        index += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
 def _file_matches_scope(path: str, scope: str) -> bool:
-    if scope == ".":
+    """Case-insensitive POSIX-style scope matching; ``*`` does not cross ``/``."""
+    rel = _normalize_scope_text(path).casefold()
+    pattern = _normalize_scope_text(scope).casefold()
+    if not pattern:
+        return False
+    if pattern == ".":
         return True
-    if any(char in scope for char in "*?["):
-        return fnmatch.fnmatchcase(path, scope)
-    base = scope.rstrip("/")
-    if scope.endswith("/"):
-        return path.startswith(base + "/")
-    return path == base
+    if any(char in pattern for char in "*?["):
+        return bool(_glob_to_regex(pattern).match(rel))
+    base = pattern.rstrip("/")
+    if pattern.endswith("/"):
+        return rel.startswith(base + "/")
+    return rel == base
+
+
+def _glob_literal_prefix(pattern: str) -> str:
+    normalized = _normalize_scope_text(pattern).casefold()
+    wildcard_positions = [normalized.find(ch) for ch in "*?[" if ch in normalized]
+    if not wildcard_positions:
+        return normalized if normalized.endswith("/") else normalized.rsplit("/", 1)[0] + "/" if "/" in normalized else ""
+    prefix = normalized[: min(wildcard_positions)]
+    if prefix.endswith("/"):
+        return prefix
+    return prefix.rsplit("/", 1)[0] + "/" if "/" in prefix else ""
+
+
+def _scope_patterns_overlap(first: str, second: str) -> bool:
+    a = _normalize_scope_text(first).casefold()
+    b = _normalize_scope_text(second).casefold()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    a_glob = any(char in a for char in "*?[")
+    b_glob = any(char in b for char in "*?[")
+    if not a_glob and not b_glob:
+        return _file_matches_scope(a, b) or _file_matches_scope(b, a)
+    if a_glob and not b_glob:
+        if b.endswith("/"):
+            prefix = _glob_literal_prefix(a)
+            if not prefix:
+                return True
+            if "**" in a:
+                return prefix.startswith(b) or b.startswith(prefix)
+            return prefix.startswith(b)
+        return _file_matches_scope(b, a)
+    if b_glob and not a_glob:
+        return _scope_patterns_overlap(b, a)
+    prefix_a, prefix_b = _glob_literal_prefix(a), _glob_literal_prefix(b)
+    if not prefix_a or not prefix_b:
+        return True
+    return prefix_a.startswith(prefix_b) or prefix_b.startswith(prefix_a)
+
+
+def _scope_patterns_conflict(first: set[str], second: set[str]) -> bool:
+    for a in first:
+        for b in second:
+            if _scope_patterns_overlap(str(a), str(b)):
+                return True
+    return False
 
 
 def _normalize_tasks(tasks: list[Any]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -491,7 +584,7 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
                     for b in open_batches:
                         if len(b["task_ids"]) >= cap or b["exclusive"]:
                             continue
-                        if t_files & b["resource_set"]:
+                        if _scope_patterns_conflict(t_files, b["resource_set"]):
                             continue
                         b["task_ids"].append(tid)
                         b["resource_set"] |= t_files
@@ -551,7 +644,7 @@ def _execution_lock(project: Path):
     """Serialize QEP read-modify-write transactions across processes and platforms."""
     directory = _qep_dir(project)
     directory.mkdir(parents=True, exist_ok=True)
-    lock_path = directory / ".execution.lock"
+    lock_path = safe_neuroforge_path(directory / ".execution.lock")
     with lock_path.open("a+b") as handle:
         if os.name == "nt":
             import msvcrt
@@ -1006,7 +1099,11 @@ def _resume_from_handoff_unlocked(project: str | Path) -> dict[str, Any]:
         state = t["state"]
         reason = None
         t_files = set(t.get("files", []))
-        file_changed = bool(t_files & changed_set) if t_files else False
+        file_changed = bool(t_files) and any(
+            _file_matches_scope(str(changed), str(scope))
+            for changed in changed_set
+            for scope in t_files
+        )
         if state == "VERIFIED":
             if not t.get("evidence"):
                 state, reason = "PARTIALLY_COMPLETED", "evidence_missing_on_resume"

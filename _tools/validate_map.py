@@ -59,15 +59,20 @@ def main() -> int:
     for name in ("AGENTS.md", "MAP.md", "CONTEXT.md", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "pyproject.toml", "VERSION"):
         if not (ROOT / name).is_file():
             errors.append(f"root file missing: {name}")
-    agents_lines = (ROOT / "AGENTS.md").read_text(encoding="utf-8").splitlines()
-    checks["agents_lines"] = len(agents_lines)
-    if len(agents_lines) > 70:
-        errors.append(f"AGENTS.md is {len(agents_lines)} lines; keep entry file compact")
-    for target in ("MAP.md", "CONTEXT.md", "01_intake/ROUTING.md"):
-        if target not in (ROOT / "AGENTS.md").read_text(encoding="utf-8"):
-            errors.append(f"AGENTS.md does not point to {target}")
+    agents_path = ROOT / "AGENTS.md"
+    if agents_path.is_file():
+        agents_text = agents_path.read_text(encoding="utf-8")
+        agents_lines = agents_text.splitlines()
+        checks["agents_lines"] = len(agents_lines)
+        if len(agents_lines) > 70:
+            errors.append(f"AGENTS.md is {len(agents_lines)} lines; keep entry file compact")
+        for target in ("MAP.md", "CONTEXT.md", "01_intake/ROUTING.md"):
+            if target not in agents_text:
+                errors.append(f"AGENTS.md does not point to {target}")
+    else:
+        checks["agents_lines"] = 0
 
-    maps = load_maps(ROOT)
+    maps = load_maps(ROOT) if (ROOT / "MAP.md").is_file() else []
     checks["maps"] = len(maps)
     if len(maps) < 13:
         errors.append(f"MAP.md has too few routes: {len(maps)}")
@@ -95,7 +100,7 @@ def main() -> int:
             if not re.search(rf"^##\s+{section}\s*$", text, re.M):
                 errors.append(f"{folder.name}/CONTEXT.md missing section: {section}")
 
-    routes = load_routing(ROOT)
+    routes = load_routing(ROOT) if (ROOT / "01_intake" / "ROUTING.md").is_file() else []
     checks["routing_rows"] = len(routes)
     if len(routes) < 10:
         errors.append(f"ROUTING.md has too few signal rows: {len(routes)}")
@@ -108,7 +113,9 @@ def main() -> int:
                 errors.append(f"ROUTING.md references unknown map id: {map_id}")
 
     legacy_path = ROOT / "12_capabilities" / "legacy-command-map.md"
-    rows = parse_rows(legacy_path)
+    rows = parse_rows(legacy_path) if legacy_path.is_file() else []
+    if not legacy_path.is_file():
+        errors.append("legacy command coverage map missing: 12_capabilities/legacy-command-map.md")
     commands: dict[str, dict[str, str]] = {}
     for row in rows:
         if len(row) < 3 or not row[0].startswith("`"):

@@ -75,9 +75,14 @@ def _operations_in_progress(project: Path) -> list[str]:
 
 def _is_internal_state_path(value: str) -> bool:
     normalized = str(value or "").replace("\\", "/")
-    if normalized.startswith("./"):
+    while normalized.startswith("./"):
         normalized = normalized[2:]
-    return normalized == ".neuroforge" or normalized.startswith(".neuroforge/")
+    return (
+        normalized == ".neuroforge"
+        or normalized.startswith(".neuroforge/")
+        or "/.neuroforge/" in normalized
+        or normalized.endswith("/.neuroforge")
+    )
 
 
 def _porcelain(project: Path) -> list[dict[str, str]]:
@@ -207,6 +212,9 @@ def log(project: str | Path, limit: int = 15) -> dict[str, Any]:
 def _checkpoint_state_fingerprint(project: Path) -> tuple[str | None, str]:
     """Hash HEAD plus changed-path working-tree bytes, including untracked files."""
     root = project.resolve()
+    top = _git(project, ["rev-parse", "--show-toplevel"])
+    if top["ok"] and top["stdout"].strip():
+        root = Path(top["stdout"].strip()).resolve()
     head = _git(project, ["rev-parse", "HEAD"])
     if head["ok"]:
         head_value = head["stdout"].strip()
@@ -360,8 +368,11 @@ def restore(
     approval_id: str = "",
 ) -> dict[str, Any]:
     project = Path(project).expanduser().resolve()
-    if not str(ref or "").strip():
+    ref_text = str(ref or "").strip()
+    if not ref_text:
         return {"ok": False, "error": "A commit ref (sha, HEAD~1, branch or tag) is required to restore."}
+    if ref_text.startswith("-") or any(ord(ch) < 32 or ord(ch) == 127 for ch in ref_text) or ".." in ref_text:
+        return {"ok": False, "error": "Invalid commit ref: option-like, control-character or range refs are rejected."}
     st = status(project)
     if not st.get("is_repo"):
         return {"ok": False, "error": "Not a Git repository."}
@@ -375,9 +386,9 @@ def restore(
         for row in _porcelain(project)
     ):
         return {"ok": False, "error": "Restore is blocked because NeuroForge runtime state is tracked by Git; protect it outside the repository before restoring."}
-    resolved = _git(project, ["rev-parse", "--verify", f"{ref}^{{commit}}"])
+    resolved = _git(project, ["rev-parse", "--verify", "--end-of-options", f"{ref_text}^{{commit}}"])
     if not resolved["ok"]:
-        return {"ok": False, "error": f"Unknown commit ref: {ref}"}
+        return {"ok": False, "error": f"Unknown commit ref: {ref_text}"}
     target_sha = resolved["stdout"].strip()
     if target_sha == _git(project, ["rev-parse", "HEAD"])["stdout"].strip() and not st.get("dirty"):
         return {"ok": True, "restored": False, "message": "Already at the requested commit with a clean working tree.", "target": target_sha[:12]}

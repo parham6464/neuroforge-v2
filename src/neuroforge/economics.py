@@ -61,16 +61,22 @@ def _prices(overrides: dict[str, Any] | None) -> dict[str, Any]:
     prices = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULT_PRICES.items()}
     for key, value in (overrides or {}).items():
         if key in prices and isinstance(prices[key], dict):
-            if isinstance(value, (int, float)):
-                prices[key]["value"] = float(value)
-                prices[key]["low"] = min(float(value), prices[key]["low"])
-                prices[key]["high"] = max(float(value), prices[key]["high"])
+            numeric = _num(value)
+            if numeric is not None and not isinstance(value, dict):
+                prices[key]["value"] = numeric
+                prices[key]["low"] = min(numeric, float(prices[key]["low"]))
+                prices[key]["high"] = max(numeric, float(prices[key]["high"]))
                 prices[key]["source"] = "caller_supplied"
             elif isinstance(value, dict):
+                updated = False
                 for sub in ("value", "low", "high"):
                     if sub in value:
-                        prices[key][sub] = float(value[sub])
-                prices[key]["source"] = "caller_supplied"
+                        parsed = _num(value[sub])
+                        if parsed is not None:
+                            prices[key][sub] = parsed
+                            updated = True
+                if updated:
+                    prices[key]["source"] = "caller_supplied"
     return prices
 
 
@@ -242,15 +248,20 @@ def _normalize_alternative(alt: dict[str, Any]) -> dict[str, Any]:
     scalability = _num(alt.get("scalability"))
     scalability = int(scalability) if scalability is not None else min(5, max(1, 6 - complexity))
     effort = alt.get("effort_days") if isinstance(alt.get("effort_days"), dict) else None
-    effort_status = "caller_supplied" if effort and _num(effort.get("low")) is not None and _num(effort.get("high")) is not None else "not_provided"
+    effort_low = _num(effort.get("low")) if effort else None
+    effort_high = _num(effort.get("high")) if effort else None
+    effort_status = "caller_supplied" if effort_low is not None and effort_high is not None else "not_provided"
     monthly = alt.get("monthly_cost") if isinstance(alt.get("monthly_cost"), dict) else None
-    monthly_status = "caller_supplied" if monthly and _num(monthly.get("low")) is not None and _num(monthly.get("high")) is not None else "unknown"
+    monthly_low = _num(monthly.get("low")) if monthly else None
+    monthly_high = _num(monthly.get("high")) if monthly else None
+    monthly_status = "caller_supplied" if monthly_low is not None and monthly_high is not None else "unknown"
+    time_to_market = _num(alt.get("time_to_market"))
     return {
         "name": name, "description": desc, "complexity": complexity, "ops_overhead": ops, "scalability": scalability,
-        "time_to_market": int(_num(alt.get("time_to_market")) or min(5, max(1, 6 - complexity + 1))),
-        "effort_days": {"low": float(effort["low"]), "high": float(effort["high"])} if effort_status == "caller_supplied" else None,
+        "time_to_market": int(time_to_market) if time_to_market is not None else min(5, max(1, 6 - complexity + 1)),
+        "effort_days": {"low": effort_low, "high": effort_high} if effort_status == "caller_supplied" else None,
         "effort_status": effort_status,
-        "monthly_cost": {"low": float(monthly["low"]), "high": float(monthly["high"])} if monthly_status == "caller_supplied" else None,
+        "monthly_cost": {"low": monthly_low, "high": monthly_high} if monthly_status == "caller_supplied" else None,
         "cost_status": monthly_status,
         "notes": str(alt.get("notes") or ""), "assumptions": list(alt.get("assumptions") or []), "evidence": list(alt.get("evidence") or []),
     }
@@ -279,8 +290,14 @@ def compare(project_path: str | Path, alternatives: list[dict[str, Any]], *, pri
         })
     scoring: dict[str, Any] | None = None
     recommended: str | None = None
-    if priorities:
-        valid_weights = {k: max(0.0, float(v)) for k, v in priorities.items() if k in {"cost", "speed", "simplicity", "scalability", "ops"} and float(v) > 0}
+    if isinstance(priorities, dict) and priorities:
+        valid_weights: dict[str, float] = {}
+        for key, raw_weight in priorities.items():
+            if key not in {"cost", "speed", "simplicity", "scalability", "ops"}:
+                continue
+            weight = _num(raw_weight)
+            if weight is not None and weight > 0:
+                valid_weights[key] = weight
         if valid_weights:
             total_w = sum(valid_weights.values())
             def cost_score(m: dict[str, Any]) -> float | None:

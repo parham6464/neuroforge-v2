@@ -59,8 +59,24 @@ def lines_outside_fences(body):
             yield line
 
 
+WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def is_external_target(target):
+    return bool(SCHEME.match(target)) and not WINDOWS_DRIVE.match(target)
+
+
+def strip_query_fragment(target):
+    return target.split("#", 1)[0].split("?", 1)[0]
+
+
 def looks_like_path(s):
-    if any(c in s for c in "{}<>*?|") or re.match(r"^[a-z]+:", s):
+    if any(c in s for c in "{}<>*?|"):
+        return False
+    if WINDOWS_DRIVE.match(s):
+        return "/" in s or "\\" in s or bool(re.search(r"\.\w{1,5}$", s))
+    if is_external_target(s):
         return False
     return "/" in s or bool(re.search(r"\.\w{1,5}$", s))
 
@@ -69,10 +85,16 @@ def main():
     args, skip, graph_out = sys.argv[1:], set(SKIP), None
     while "--skip" in args:
         i = args.index("--skip")
+        if i + 1 >= len(args):
+            print("error: --skip requires a folder argument", file=sys.stderr)
+            sys.exit(2)
         skip.add(args[i + 1])
         del args[i:i + 2]
     if "--graph" in args:
         i = args.index("--graph")
+        if i + 1 >= len(args):
+            print("error: --graph requires a file argument", file=sys.stderr)
+            sys.exit(2)
         graph_out = Path(args[i + 1]).resolve()
         del args[i:i + 2]
     root = Path(args[0]).resolve() if args else Path(__file__).resolve().parent.parent
@@ -83,10 +105,18 @@ def main():
 
     def link(f, rel, target):
         nonlocal checked
-        if re.match(r"^[a-z]+:", target) or target.startswith("#") or "{" in target:
+        if is_external_target(target) or target.startswith("#") or "{" in target:
+            return
+        reference = strip_query_fragment(target)
+        if not reference:
             return
         checked += 1
-        path = (f.parent / urllib.parse.unquote(target.split("#")[0])).resolve()
+        if WINDOWS_DRIVE.match(reference):
+            if os.name != "nt":
+                return
+            path = Path(urllib.parse.unquote(reference)).resolve()
+        else:
+            path = (f.parent / urllib.parse.unquote(reference)).resolve()
         if not path.exists():
             broken.append(f"{rel}: {target}")
         elif path.suffix == ".md" and path != f.resolve():
@@ -121,7 +151,13 @@ def main():
                     if not looks_like_path(p):
                         continue
                     checked += 1
-                    hits = [(f.parent / p).resolve(), (root / p).resolve()]
+                    p_ref = strip_query_fragment(p)
+                    if WINDOWS_DRIVE.match(p_ref):
+                        if os.name != "nt":
+                            continue
+                        hits = [Path(urllib.parse.unquote(p_ref)).resolve()]
+                    else:
+                        hits = [(f.parent / p_ref).resolve(), (root / p_ref).resolve()]
                     if not any(h.exists() or (not strict and h.parent.is_dir()) for h in hits):
                         broken.append(f"{rel}: input `{p}`")
         nodes.append({"node": rel, "type": field(front, "type"), "title": title or f.stem,

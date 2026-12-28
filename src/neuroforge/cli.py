@@ -461,7 +461,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tool", default="")
     p.add_argument("--operation", "--action", dest="operation", default="")
     p.add_argument("--path", default="")
-    p.add_argument("--command", default="")
+    p.add_argument("--command", dest="shell_command", default="")
     p.add_argument("--network", default="")
     p.add_argument("--external", action="store_true")
     p.add_argument("--environment", default="")
@@ -703,6 +703,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _parse_json_arg(raw: str | None, kind: type, label: str) -> Any:
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{label} must be valid JSON: {exc.msg}") from None
+    if kind is dict and not isinstance(value, dict):
+        raise ValueError(f"{label} must be a JSON object")
+    if kind is list and not isinstance(value, list):
+        raise ValueError(f"{label} must be a JSON array")
+    return value
+
+
 def _extract_json_flag(argv: list[str]) -> tuple[list[str], bool]:
     cleaned: list[str] = []
     as_json = False
@@ -917,7 +931,7 @@ def main(argv: list[str] | None = None) -> int:
                 payload = {"ok": True, "state": state, "assessment": aeaf.assess_exploration(state), "impossibility": aeaf.impossibility_assessment(state)}
             elif args.action == "attempt":
                 state = _load_aeaf(create=True)
-                metrics = json.loads(args.metrics) if args.metrics else None
+                metrics = _parse_json_arg(args.metrics, dict, "--metrics")
                 outcome = aeaf.record_attempt(
                     state,
                     args.description or "",
@@ -1002,7 +1016,7 @@ def main(argv: list[str] | None = None) -> int:
             _emit(payload, as_json, text)
         elif cmd == "pxi":
             project = _require_project(args.project)
-            measurements = json.loads(args.measurements) if args.measurements else None
+            measurements = _parse_json_arg(args.measurements, dict, "--measurements")
             action = args.action or "run"
             if action == "brief":
                 payload = pxi.planner_advice(project, args.request or "")
@@ -1029,7 +1043,7 @@ def main(argv: list[str] | None = None) -> int:
         elif cmd == "ere":
             project = _require_project(args.project)
             if args.action == "deprecation":
-                payload_data = json.loads(args.payload) if args.payload else {}
+                payload_data = _parse_json_arg(args.payload, dict, "--payload") or {}
                 payload = ere.manage_deprecation(project, args.deprecation_action, item_id=args.item_id, data=payload_data, as_of=args.as_of or None)
                 if args.deprecation_action == "list":
                     human = f"ERE deprecations={payload.get('count', 0)} - never removed automatically"
@@ -1141,7 +1155,7 @@ def main(argv: list[str] | None = None) -> int:
                 payload = observability.record_claim(project, args.task, args.claim, evidence_refs=args.evidence, verified=bool(args.verified))
                 human = f"Recorded claim event {payload['event']['id']} claimed_verified={bool(args.verified)}"
             else:
-                data = json.loads(args.data) if args.data else {}
+                data = _parse_json_arg(args.data, dict, "--data") or {}
                 payload = observability.record_event(project, args.kind, **data)
                 if payload.get("ok"):
                     human = f"Recorded event {payload['event']['id']} kind={args.kind}"
@@ -1155,10 +1169,10 @@ def main(argv: list[str] | None = None) -> int:
                 payload = trust.manifest()
                 human = f"Trust manifest: {len(payload['tools'])} tools, actors={', '.join(sorted(payload['actors']))}"
             elif args.action == "classify":
-                payload = trust.classify_operation(project, {"tool": args.tool, "action": args.operation, "path": args.path, "command": args.command, "network": args.network, "external": args.external, "environment": args.environment})
+                payload = trust.classify_operation(project, {"tool": args.tool, "action": args.operation, "path": args.path, "command": args.shell_command, "network": args.network, "external": args.external, "environment": args.environment})
                 human = f"Trust classification: risk={payload['risk']} requires_approval={payload['requires_approval']}"
             elif args.action == "evaluate":
-                payload = trust.evaluate(project, actor=args.actor, tool=args.tool, action=args.operation, path=args.path, command=args.command, network=args.network, external=bool(args.external), environment=args.environment, approval_id=args.approval_id)
+                payload = trust.evaluate(project, actor=args.actor, tool=args.tool, action=args.operation, path=args.path, command=args.shell_command, network=args.network, external=bool(args.external), environment=args.environment, approval_id=args.approval_id)
                 human = f"Trust decision: {payload['decision']} risk={payload['risk']} request_id={payload['request_id']}"
             elif args.action == "scan-content":
                 content = args.content
@@ -1266,20 +1280,22 @@ def main(argv: list[str] | None = None) -> int:
                 code = 1
         elif cmd == "econ":
             project = _require_project(args.project)
-            inputs = json.loads(args.inputs) if args.inputs else None
-            prices = json.loads(args.prices) if args.prices else None
+            inputs = _parse_json_arg(args.inputs, dict, "--inputs")
+            prices = _parse_json_arg(args.prices, dict, "--prices")
+            alternatives = _parse_json_arg(args.alternatives, list, "--alternatives") if args.alternatives else []
+            priorities = _parse_json_arg(args.priorities, dict, "--priorities")
             if args.action == "templates":
                 payload = economics.templates()
                 human = "Economics templates: " + ", ".join(payload["categories"])
             elif args.action == "compare":
-                payload = economics.compare(project, json.loads(args.alternatives) if args.alternatives else [], priorities=json.loads(args.priorities) if args.priorities else None, prices=prices)
+                payload = economics.compare(project, alternatives or [], priorities=priorities, prices=prices)
                 human = f"Economics compare: alternatives={len(payload.get('tradeoff_matrix') or [])} recommended={payload.get('recommended_strategy')}" if payload.get("ok") else f"Economics compare failed: {payload.get('error')}"
             elif args.action == "estimate":
                 payload = economics.estimate(project, request=args.request, inputs=inputs, prices=prices)
                 infra = payload["estimates"]["monthly_infrastructure"]
                 human = f"Economics estimate: infra_monthly={infra['low']}..{infra['high']} {infra['status']} effort={payload['estimates']['effort']['status']} uncertainty={payload['uncertainty']['level']}"
             else:
-                payload = economics.report(project, request=args.request, inputs=inputs, prices=prices, alternatives=json.loads(args.alternatives) if args.alternatives else None, priorities=json.loads(args.priorities) if args.priorities else None)
+                payload = economics.report(project, request=args.request, inputs=inputs, prices=prices, alternatives=alternatives or None, priorities=priorities)
                 human = f"Economics report: {(payload.get('artifacts') or {}).get('markdown')}"
             _emit(payload, as_json, human)
             if payload.get("ok") is False:

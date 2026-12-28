@@ -320,7 +320,6 @@ def _scan_ui_behavior(project: Path, files: list[str]) -> list[dict[str, Any]]:
                         "Add meaningful alt text or alt=\"\" for purely decorative images.",
                         "context_dependent_auto_fix", rule="img_missing_alt",
                     ))
-                    break
             if ext in {".jsx", ".tsx", ".vue", ".svelte"}:
                 deps = re.search(r"\.map\s*\(\s*\(?\s*(\w+)[^)]*\)?\s*=>", text)
                 if deps:
@@ -333,8 +332,9 @@ def _scan_ui_behavior(project: Path, files: list[str]) -> list[dict[str, Any]]:
                             "Show a designed empty state explaining what is happening and the next action (no raw API talk).",
                             "manual_review", rule="missing_empty_state", confidence="medium",
                         ))
-                if re.search(r"<form\b(?![^>]*(?:onSubmit|action\s*=))", text):
-                    m = re.search(r"<form\b(?![^>]*(?:onSubmit|action\s*=))[^>]*>", text)
+                form_wired = r"(?:onSubmit|@submit(?:\.[\w-]+)*|v-on:submit(?:\.[\w-]+)*|on:submit(?:\|[\w-]+)*|action\s*=)"
+                if re.search(rf"<form\b(?![^>]*{form_wired})", text, re.I):
+                    m = re.search(rf"<form\b(?![^>]*{form_wired})[^>]*>", text, re.I)
                     if m:
                         ln = line_of(text, m.start())
                         findings.append(_finding(
@@ -373,8 +373,8 @@ def _scan_backend_quality(project: Path, files: list[str]) -> list[dict[str, Any
             m = re.search(rule["pattern"], text, re.MULTILINE)
             if m:
                 ln = line_of(text, m.start())
-                findings.append(_finding(rule["dim"], rule["category"], rule["severity"], f, ln, lines[ln - 1], rule["why"], rule["remediation"], rule["safety"], gate=rule["gate"], rule=rule["key"], confidence="medium"))
-                break
+                line_text = lines[ln - 1] if 0 < ln <= len(lines) else m.group(0)
+                findings.append(_finding(rule["dim"], rule["category"], rule["severity"], f, ln, line_text, rule["why"], rule["remediation"], rule["safety"], gate=rule["gate"], rule=rule["key"], confidence="medium"))
         for m in re.finditer(r"(?i)(return\s+.*\bstr\((?:e|exc|error|err)\)|traceback\.format_exc\(\))", text):
             ln = line_of(text, m.start())
             line_text = lines[ln - 1] if ln <= len(lines) else m.group(0)

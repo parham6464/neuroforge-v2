@@ -126,13 +126,25 @@ def validate_theme(theme: dict[str, Any]) -> dict[str, Any]:
         warnings.append("decorative motion enabled: implementation MUST honor prefers-reduced-motion and pause off-screen")
     if str(motion.get("intensity")) == "expressive":
         warnings.append("expressive motion: keep durations short (<= 250ms for interaction feedback) and verify low-end mobile")
-    for key, section, pattern_key in (("duration", "motion", "ms"), ("radius", "shape", "size"), ("spacing", "shape", "size"), ("heading_weight", "typography", "weight"), ("body_weight", "typography", "weight")):
+    required_tokens = (
+        ("duration", "motion", "ms"),
+        ("radius", "shape", "size"),
+        ("spacing", "shape", "size"),
+        ("shadow", "shape", None),
+        ("heading_weight", "typography", "weight"),
+        ("body_weight", "typography", "weight"),
+    )
+    for key, section, pattern_key in required_tokens:
         sec = tokens.get(section) if isinstance(tokens.get(section), dict) else {}
         val = str(sec.get(key, ""))
-        if val and not SAFE_TOKEN_PATTERNS[pattern_key].match(val):
+        if not val:
+            issues.append(f"missing token: {section}.{key}")
+        elif pattern_key and not SAFE_TOKEN_PATTERNS[pattern_key].match(val):
             issues.append(f"token {section}.{key} has unsupported value; use a safe typed token")
     typo = tokens.get("typography") if isinstance(tokens.get("typography"), dict) else {}
-    if typo.get("font_family") and not SAFE_TOKEN_PATTERNS["font"].match(str(typo["font_family"])):
+    if not typo.get("font_family"):
+        issues.append("missing token: typography.font_family")
+    elif not SAFE_TOKEN_PATTERNS["font"].match(str(typo["font_family"])):
         issues.append("typography.font_family contains unsupported characters; use a font stack from the project's allowed list")
     return {
         "ok": not issues, "theme_id": theme.get("id", ""), "issues": issues, "warnings": warnings, "contrast_checks": checks,
@@ -142,13 +154,40 @@ def validate_theme(theme: dict[str, Any]) -> dict[str, Any]:
 
 
 def theme_css(theme_id: str, theme: dict[str, Any] | None = None) -> dict[str, Any]:
-    theme = theme or THEME_PRESETS.get(theme_id)
-    if not theme:
+    if not isinstance(theme, dict):
+        theme = THEME_PRESETS.get(theme_id)
+    if not isinstance(theme, dict):
         return {"ok": False, "error": f"unknown theme: {theme_id}"}
     validation = validate_theme({**theme, "id": theme.get("id", theme_id)})
-    t = theme["tokens"]
-    c = t["colors"]
-    mapping = {"--cei-bg": c["bg"], "--cei-surface": c["surface"], "--cei-text": c["text"], "--cei-muted": c["muted"], "--cei-primary": c["primary"], "--cei-on-primary": c["on_primary"], "--cei-accent": c["accent"], "--cei-border": c["border"], "--cei-font": t["typography"]["font_family"], "--cei-radius": t["shape"]["radius"], "--cei-spacing": t["shape"]["spacing"], "--cei-shadow": t["shape"]["shadow"], "--cei-motion-duration": t["motion"]["duration"]}
+    if not validation["ok"]:
+        return {
+            "ok": False,
+            "theme_id": theme_id,
+            "validation": validation,
+            "css_variables": "",
+            "safe_to_apply": False,
+            "error": "Theme failed validation: " + "; ".join(validation["issues"]),
+        }
+    tokens = theme.get("tokens") if isinstance(theme.get("tokens"), dict) else {}
+    colors = tokens.get("colors") if isinstance(tokens.get("colors"), dict) else {}
+    typography = tokens.get("typography") if isinstance(tokens.get("typography"), dict) else {}
+    shape = tokens.get("shape") if isinstance(tokens.get("shape"), dict) else {}
+    motion = tokens.get("motion") if isinstance(tokens.get("motion"), dict) else {}
+    mapping = {
+        "--cei-bg": colors.get("bg", ""),
+        "--cei-surface": colors.get("surface", ""),
+        "--cei-text": colors.get("text", ""),
+        "--cei-muted": colors.get("muted", ""),
+        "--cei-primary": colors.get("primary", ""),
+        "--cei-on-primary": colors.get("on_primary", ""),
+        "--cei-accent": colors.get("accent", ""),
+        "--cei-border": colors.get("border", ""),
+        "--cei-font": typography.get("font_family", ""),
+        "--cei-radius": shape.get("radius", ""),
+        "--cei-spacing": shape.get("spacing", ""),
+        "--cei-shadow": shape.get("shadow", ""),
+        "--cei-motion-duration": motion.get("duration", ""),
+    }
     css = ":root[data-cei-theme=\"" + re.sub(r"[^a-z0-9_-]", "", str(theme_id)) + "\"] {\n" + "\n".join(f"  {k}: {v};" for k, v in mapping.items()) + "\n}\n@media (prefers-reduced-motion: reduce) {\n  :root[data-cei-theme] * { animation-duration: 1ms !important; transition-duration: 1ms !important; }\n}"
     return {"ok": validation["ok"], "theme_id": theme_id, "validation": validation, "css_variables": css, "safe_to_apply": validation["ok"]}
 
@@ -549,9 +588,11 @@ def validate_event(event: dict[str, Any], *, known_themes: set[str] | None = Non
     start, end = str(event.get("start") or ""), str(event.get("end") or "")
     try:
         sdt, edt = datetime.fromisoformat(start), datetime.fromisoformat(end)
-        if edt <= sdt:
+        if (sdt.tzinfo is None) != (edt.tzinfo is None):
+            issues.append("start/end must both be local naive datetimes or both include a timezone offset")
+        elif edt <= sdt:
             issues.append("end must be after start")
-    except ValueError:
+    except (ValueError, TypeError):
         sdt = edt = None
         issues.append("start/end must be ISO local datetimes")
     tzname = str(event.get("timezone") or "UTC")
@@ -598,8 +639,10 @@ def resolve_active_event(events: list[dict[str, Any]], now_iso: str, *, default_
             continue
         try:
             tz, tz_mode = resolve_tz(str(e.get("timezone") or "UTC"))
-            start = datetime.fromisoformat(str(e["start"])).replace(tzinfo=tz)
-            end = datetime.fromisoformat(str(e["end"])).replace(tzinfo=tz)
+            start_dt = datetime.fromisoformat(str(e["start"]))
+            end_dt = datetime.fromisoformat(str(e["end"]))
+            start = start_dt.replace(tzinfo=tz) if start_dt.tzinfo is None else start_dt.astimezone(tz)
+            end = end_dt.replace(tzinfo=tz) if end_dt.tzinfo is None else end_dt.astimezone(tz)
         except Exception:
             skipped.append({"id": e.get("id"), "reason": "invalid start/end/timezone"})
             continue

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import fnmatch
 import hashlib
 import json
 import re
@@ -95,17 +94,59 @@ def _normalize_scope(scope: list[str] | None) -> list[str]:
     return out
 
 
+def _scope_glob_to_regex(pattern: str) -> re.Pattern[str]:
+    normalized = str(pattern or "").replace("\\", "/").casefold()
+    out: list[str] = ["^"]
+    index = 0
+    while index < len(normalized):
+        char = normalized[index]
+        if char == "*":
+            if index + 1 < len(normalized) and normalized[index + 1] == "*":
+                index += 2
+                if index < len(normalized) and normalized[index] == "/":
+                    out.append("(?:.*/)?")
+                    index += 1
+                else:
+                    out.append(".*")
+                continue
+            out.append("[^/]*")
+        elif char == "?":
+            out.append("[^/]")
+        elif char == "[":
+            end = normalized.find("]", index + 1)
+            if end == -1:
+                out.append(re.escape(char))
+            else:
+                body = normalized[index + 1:end]
+                if body.startswith("!"):
+                    body = "^" + body[1:]
+                out.append("[" + body + "]")
+                index = end
+        else:
+            out.append(re.escape(char))
+        index += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
 def _in_scope(rel: str, patterns: list[str]) -> bool:
-    if not patterns or "**" in patterns or "*" in patterns and not any(ch.isalnum() for ch in patterns[0]):
-        if "**" in patterns:
-            return True
+    target = str(rel or "").replace("\\", "/").casefold()
+    while target.startswith("./"):
+        target = target[2:]
+    target = target.lstrip("/")
     for pattern in patterns:
-        if pattern in {"**", "*", "**/*"}:
+        raw = str(pattern or "").replace("\\", "/").casefold()
+        while raw.startswith("./"):
+            raw = raw[2:]
+        raw = raw.lstrip("/")
+        if raw in {"**", "*", "**/*"}:
             return True
-        pat = pattern.rstrip("/")
-        if rel == pat or rel.startswith(pat + "/"):
-            return True
-        if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(rel, pat + "/*"):
+        if any(char in raw for char in "*?["):
+            if _scope_glob_to_regex(raw).match(target):
+                return True
+            continue
+        pat = raw.rstrip("/")
+        if target == pat or target.startswith(pat + "/"):
             return True
     return False
 
@@ -507,9 +548,10 @@ def audit_changes(project_path: str | Path, *, allowed_scope: list[str] | None =
     from .missions import protected_paths  # local import avoids missions -> planner -> pesm cycle
     protected_hits = protected_paths(changed).get("protected_hits") or []
     code_changes = [rel for rel in added + modified if not is_test_path(rel) and Path(rel).suffix.lower() in CODE_EXTS]
-    test_changes = [rel for rel in added + modified if is_test_path(rel)]
+    all_test_changes = [rel for rel in changed if is_test_path(rel)]
+    code_without_test_change = code_changes if code_changes and not all_test_changes else []
     verification_gaps: list[str] = []
-    if code_changes and not test_changes:
+    if code_without_test_change:
         verification_gaps.append("Code changed/added without a corresponding test file change in the audited scope.")
     if new_skipped:
         verification_gaps.append("New skipped tests detected; skipped tests never prove behavior.")
@@ -521,7 +563,7 @@ def audit_changes(project_path: str | Path, *, allowed_scope: list[str] | None =
         "new_debug_prints": new_debug,
         "removed_test_assertions": removed_asserts,
         "protected_paths": protected_hits,
-        "code_changes_without_test_change": verification_gaps[:1] and code_changes or [],
+        "code_changes_without_test_change": code_without_test_change,
     }
     risky = bool(out_of_scope or deleted_test_files or new_skipped or protected_hits)
     medium = bool(new_debug or verification_gaps)
