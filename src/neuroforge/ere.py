@@ -467,6 +467,42 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
     for stmt, line in statements:
         low = stmt.lower()
         op: dict[str, Any] | None = None
+        match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+drop\s+partition\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)", low)
+        if match:
+            op = {"op": "DROP_PARTITION", "table": match.group(1), "partition": match.group(2), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table partition and all rows stored in it"}
+        if not op:
+            match = re.search(r"^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?[`"\[]?([\w.]+)[`"\]]?\s+truncate\s+partition\s+(?:if\s+exists\s+)?[`"\[]?([\w]+)", low)
+            if match:
+                op = {"op": "TRUNCATE_PARTITION", "table": match.group(1), "partition": match.group(2), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "truncates every row in a table partition"}
+        if not op:
+            match = re.search(r"^\s*drop\s+materialized\s+view\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_MATERIALIZED_VIEW", "view": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a materialized view and its stored query results"}
+        if not op:
+            match = re.search(r"^\s*drop\s+sequence\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_SEQUENCE", "sequence": match.group(1), "line": line, "destructive": True, "risk": "HIGH", "reason": "drops a sequence and its current generated-value state"}
+        if not op:
+            match = re.search(r"^\s*drop\s+type\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_TYPE", "type": match.group(1), "line": line, "destructive": "cascade" in low, "risk": "HIGH", "reason": "drops a database type; CASCADE may remove dependent columns or objects"}
+        if not op:
+            match = re.search(r"^\s*drop\s+(?:function|procedure)\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            if match:
+                object_type = "FUNCTION" if re.match(r"^\s*drop\s+function", low) else "PROCEDURE"
+                op = {"op": f"DROP_{object_type}", "object": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": f"drops a database {object_type.lower()} used by application code or database workflows"}
+        if not op:
+            match = re.search(r"^\s*drop\s+trigger\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_TRIGGER", "trigger": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a trigger and may silently disable database-side behavior"}
+        if not op:
+            match = re.search(r"^\s*drop\s+event\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)", low)
+            if match:
+                op = {"op": "DROP_EVENT", "event": match.group(1), "line": line, "destructive": False, "risk": "HIGH", "reason": "drops a scheduled database event"}
+        if not op:
+            match = re.search(r"^\s*drop\s+(?:user|role)\s+(?:if\s+exists\s+)?[`"\[]?([\w@.%]+)", low)
+            if match:
+                op = {"op": "DROP_PRINCIPAL", "principal": match.group(1), "line": line, "destructive": "cascade" in low, "risk": "HIGH", "reason": "drops a database user or role and changes access ownership/permissions"}
         match = re.search(r"^\s*drop\s+table\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
         if match:
             op = {"op": "DROP_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table and its data"}
@@ -499,7 +535,7 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             if match:
                 op = {"op": "DROP_INDEX", "table": match.group(1), "index": match.group(2), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
         if not op:
-            match = re.search(r'^\s*drop\s+index\s+(?:if\s+exists\s+)?[`"\[]?([\w.]+)', low)
+            match = re.search(r'^\s*drop\s+index\s+(?:concurrently\s+)?(?:if\s+exists\s+)?[`"\[]?([\w.]+)', low)
             if match:
                 op = {"op": "DROP_INDEX", "index": match.group(1), "line": line, "destructive": False, "risk": "MEDIUM", "reason": "removes an index and may materially change query performance"}
             match = re.search(r"^\s*drop\s+view\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
@@ -530,6 +566,12 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             op = {"op": "CREATE_TABLE", "table": name_m.group(1) if name_m else "", "line": line, "destructive": False, "risk": "LOW", "reason": "creates a new table; additive if names are new"}
         if not op and re.search(r"^\s*(?:update|insert\s+into|delete\s+from)\b", low):
             op = {"op": "DATA_BACKFILL_OR_MUTATION", "line": line, "destructive": "delete" in low[:10], "risk": "MEDIUM", "reason": "data mutation/backfill must be idempotent and reversible or forward-fixable"}
+        if not op and re.match(r"^\s*drop\s+", low):
+            object_match = re.match(r"^\s*drop\s+([a-z_]+)", low)
+            object_type = object_match.group(1).upper() if object_match else "UNKNOWN"
+            op = {"op": "DROP_OBJECT", "object_type": object_type, "line": line, "destructive": "cascade" in low, "risk": "HIGH", "reason": "unclassified DROP statement; treated as high risk until its database-specific effects are reviewed"}
+        if not op and re.match(r"^\s*alter\s+", low):
+            op = {"op": "UNCLASSIFIED_ALTER", "line": line, "destructive": bool(re.search(r"\b(?:drop|truncate)\b", low)), "risk": "HIGH", "reason": "unclassified ALTER statement; schema changes must not silently fall through as low risk"}
         if not op:
             op = {"op": "OTHER_SQL", "line": line, "destructive": False, "risk": "LOW", "reason": "no destructive DDL pattern detected"}
         additional_ops: list[dict[str, Any]] = []
