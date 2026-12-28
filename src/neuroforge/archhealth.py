@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import scan_project
-from .nfutil import CODE_EXTS, is_test_file, now, read, read_json, safe_project_state_path, write_json
+from .nfutil import CODE_EXTS, is_test_file, now, read, read_json, safe_neuroforge_path, safe_project_state_path, write_json
 
 CLASSIFICATIONS = ["confirmed_defect", "maintenance_risk", "improvement", "subjective_preference"]
 DEPRECATED_PACKAGES = {
@@ -328,7 +328,7 @@ def scan_architecture(project_path: str | Path, *, persist: bool = True, rules: 
         for it in items[:40]:
             lines.append(f"| {it['priority']} ({it['priority_score']}) | {it['classification']} | {it['rule']} | {str(it['subject'])[:80]} | `{it['file']}:{it.get('line') or '-'}` | {str(it['evidence'])[:140]} |")
         lines += ["", "## Remediation safety", "", "No automatic refactoring is performed. Act only with sufficient evidence, scope analysis and regression verification.", ""]
-        (safe_project_state_path(project, "arch") / "ARCHITECTURE_HEALTH.md").write_text("\n".join(lines), encoding="utf-8")
+        safe_neuroforge_path(safe_project_state_path(project, "arch") / "ARCHITECTURE_HEALTH.md").write_text("\n".join(lines), encoding="utf-8")
     return result
 
 
