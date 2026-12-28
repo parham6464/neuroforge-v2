@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -868,7 +870,7 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
         raise FileNotFoundError(f"Project directory not found: {project}")
     mode = mode if mode in CEI_MODES else "run"
     profile = profile_product(project, request)
-    out_dir = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "cei"
+    out_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "cei")
     if mode == "opportunities":
         return {**discover_opportunities(project, request, profile), "mode": mode, "profile": profile}
     if mode == "themes":
