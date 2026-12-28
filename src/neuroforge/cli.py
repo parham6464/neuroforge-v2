@@ -10,8 +10,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .nfutil import safe_project_state_path
-
 from . import (
     ASSISTANCE_ROLE,
     COGNITIVE_SOVEREIGNTY,
@@ -45,6 +43,7 @@ from .deps import dependency_inventory
 from .impact import analyze_impact
 from .mcp import main as mcp_main
 from .mcp import tech_recommend
+from .nfutil import safe_project_state_path
 from .memory import add_memory, list_memory, search_memory
 from .missions import create_mission, mission_status, protected_paths, resume_mission
 from .paths import workspace_root
