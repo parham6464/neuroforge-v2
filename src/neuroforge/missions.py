@@ -60,7 +60,7 @@ def list_missions(project_path: str | Path, limit: int = 10) -> list[dict[str, A
     missions: list[dict[str, Any]] = []
     for path in folder.glob("mission-*.json"):
         try:
-            missions.append(json.loads(path.read_text(encoding="utf-8")))
+            missions.append(json.loads(safe_neuroforge_path(path).read_text(encoding="utf-8")))
         except Exception:
             continue
     missions.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
@@ -75,7 +75,7 @@ def latest_mission(project_path: str | Path) -> dict[str, Any] | None:
 def mission_status(project_path: str | Path, mission_id: str | None = None) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
     if mission_id:
-        path = mission_dir(project) / f"{mission_id}.json"
+        path = safe_neuroforge_path(mission_dir(project) / f"{mission_id}.json")
         if not path.is_file():
             raise KeyError(f"Mission not found: {mission_id}")
         mission = json.loads(path.read_text(encoding="utf-8"))
