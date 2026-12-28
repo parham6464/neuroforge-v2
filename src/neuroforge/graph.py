@@ -17,7 +17,6 @@ from typing import Any
 from . import gitops
 from .analyzer import scan_project
 from .nfutil import (
-    safe_project_state_path,
     CONFIG_NAMES,
     clip,
     fingerprint,
