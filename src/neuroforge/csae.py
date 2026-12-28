@@ -16,11 +16,10 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from .nfutil import safe_project_state_path
 from typing import Any
 
 from .analyzer import scan_project
-from .nfutil import clip, is_test_file, now, read, write_json
+from .nfutil import clip, is_test_file, now, read, write_json, safe_project_state_path
 
 CSAE_MODES = ["run", "map", "classify", "config", "roles", "independence", "verify"]
 
