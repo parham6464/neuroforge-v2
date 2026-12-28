@@ -20,6 +20,8 @@ import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 ANTISLOP_VERSION = "1.0.0"
@@ -361,7 +363,7 @@ def audit_project(
         f"{counts['high']} HIGH, {counts['medium']} medium, {counts['low']} low findings across {len(files)} UI files. "
         + ("Static filter passed; this does not claim visual perfection." if gate == "PASS" else "Fix every HIGH finding before calling the UI done.")
     )
-    artifact_dir = Path(output_dir).expanduser().resolve() if output_dir else root / ".neuroforge" / "antislop"
+    artifact_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(root, "antislop")
     artifact_dir.mkdir(parents=True, exist_ok=True)
     report = {
         "ok": gate == "PASS",
@@ -441,7 +443,7 @@ def run_antislop(
     if mode == "rules":
         return rules_payload()
     if mode == "status":
-        report_path = root / ".neuroforge" / "antislop" / "audit.json"
+        report_path = safe_project_state_path(root, "antislop", "audit.json")
         if not report_path.is_file():
             return {"ok": True, "status": "not_run", "domain": "NF-24", "upstream": UPSTREAM, "command": "neuroforge antislop audit --project <path> --json"}
         report = json.loads(report_path.read_text(encoding="utf-8"))
