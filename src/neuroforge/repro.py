@@ -13,7 +13,6 @@ import platform
 import re
 import sys
 from pathlib import Path
-
 from typing import Any
 
 from .nfutil import now, read, semver_tuple, walk_files, write_json, safe_project_state_path
