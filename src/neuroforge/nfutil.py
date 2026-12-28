@@ -196,6 +196,11 @@ def _validate_neuroforge_path(path: Path) -> Path:
     return absolute
 
 
+def safe_neuroforge_path(path: str | Path) -> Path:
+    """Validate a complete NeuroForge state path, including its final file component."""
+    return _validate_neuroforge_path(Path(path))
+
+
 def write_json(path: Path, data: Any) -> str:
     """Atomically replace a JSON document while serializing writers across processes."""
     path = _validate_neuroforge_path(Path(path))
