@@ -574,7 +574,7 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
         if not op and re.match(r"^\s*alter\s+", low):
             op = {"op": "UNCLASSIFIED_ALTER", "line": line, "destructive": bool(re.search(r"\b(?:drop|truncate)\b", low)), "risk": "HIGH", "reason": "unclassified ALTER statement; schema changes must not silently fall through as low risk"}
         if not op and re.match(r"^\s*rename\s+table\b", low):
-            rename_match = re.match(r"^\s*rename\s+table\s+[`"\[]?([\w.]+)[`"\]]?\s+to\s+[`"\[]?([\w.]+)", low)
+            rename_match = re.match(r"^\s*rename\s+table\s+[`\"\[]?([\w.]+)[`\"\]]?\s+to\s+[`\"\[]?([\w.]+)", low)
             op = {
                 "op": "RENAME_TABLE",
                 "table": rename_match.group(1) if rename_match else "",
