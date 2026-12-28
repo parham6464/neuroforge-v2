@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import scan_project
-from .nfutil import CODE_EXTS, now, read, write_json, safe_project_state_path
+from .nfutil import CODE_EXTS, now, read, safe_project_state_path, write_json
 
 DEFAULT_PRICES: dict[str, dict[str, Any]] = {
     "api_call_per_1k_usd": {"value": 0.50, "low": 0.10, "high": 2.00, "unit": "per 1k API calls", "source": "illustrative_reference_default"},
