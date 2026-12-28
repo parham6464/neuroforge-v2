@@ -15,6 +15,8 @@ import re
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 from .analyzer import scan_project
@@ -323,17 +325,17 @@ def scan_architecture(project_path: str | Path, *, persist: bool = True, rules: 
     }
     if persist:
         result["debt"] = _sync_debt(project, items)
-        write_json(project / ".neuroforge" / "arch" / "scan.json", {k: v for k, v in result.items() if k != "debt"})
+        write_json(safe_project_state_path(project, "arch") / "scan.json", {k: v for k, v in result.items() if k != "debt"})
         lines = ["# Architecture Health & Technical Debt", "", f"- Project: `{project}`", f"- Generated: {result['generated_at']}", f"- Health: **{result['health']['status']}** · confirmed defects {result['health']['confirmed_defects']} · maintenance risks {result['health']['maintenance_risks']} · improvements {result['health']['improvements']}", "", "| Priority | Class | Rule | Subject | File | Evidence |", "|---|---|---|---|---|---|"]
         for it in items[:40]:
             lines.append(f"| {it['priority']} ({it['priority_score']}) | {it['classification']} | {it['rule']} | {str(it['subject'])[:80]} | `{it['file']}:{it.get('line') or '-'}` | {str(it['evidence'])[:140]} |")
         lines += ["", "## Remediation safety", "", "No automatic refactoring is performed. Act only with sufficient evidence, scope analysis and regression verification.", ""]
-        (project / ".neuroforge" / "arch" / "ARCHITECTURE_HEALTH.md").write_text("\n".join(lines), encoding="utf-8")
+        (safe_project_state_path(project, "arch") / "ARCHITECTURE_HEALTH.md").write_text("\n".join(lines), encoding="utf-8")
     return result
 
 
 def _sync_debt(project: Path, items: list[dict[str, Any]]) -> dict[str, Any]:
-    path = project / ".neuroforge" / "arch" / "debt.json"
+    path = safe_project_state_path(project, "arch") / "debt.json"
     store = read_json(path, {"items": {}}) or {"items": {}}
     existing: dict[str, dict[str, Any]] = store.get("items") or {}
     ts = now()
@@ -377,19 +379,19 @@ def _sync_debt(project: Path, items: list[dict[str, Any]]) -> dict[str, Any]:
 
 def list_debt(project_path: str | Path, *, status: str = "") -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
-    store = read_json(project / ".neuroforge" / "arch" / "debt.json", {"items": {}}) or {"items": {}}
+    store = read_json(safe_project_state_path(project, "arch") / "debt.json", {"items": {}}) or {"items": {}}
     items = list((store.get("items") or {}).values())
     if status:
         items = [i for i in items if i.get("status") == status]
     items.sort(key=lambda i: ({"open": 0, "acknowledged": 1, "resolved": 2}.get(i.get("status", ""), 9), -float(i.get("priority_score") or 0)))
-    return {"ok": True, "domain": "ArchitectureHealth", "count": len(items), "counts": dict(Counter(i.get("status") for i in items)), "items": items, "store": str(project / ".neuroforge" / "arch" / "debt.json")}
+    return {"ok": True, "domain": "ArchitectureHealth", "count": len(items), "counts": dict(Counter(i.get("status") for i in items)), "items": items, "store": str(safe_project_state_path(project, "arch") / "debt.json")}
 
 
 def acknowledge_debt(project_path: str | Path, item_id: str, *, by: str, note: str = "") -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
     if not by.strip():
         return {"ok": False, "error": "acknowledged_by is required."}
-    path = project / ".neuroforge" / "arch" / "debt.json"
+    path = safe_project_state_path(project, "arch") / "debt.json"
     store = read_json(path, {"items": {}}) or {"items": {}}
     entry = (store.get("items") or {}).get(item_id)
     if not entry:
@@ -408,10 +410,10 @@ def acknowledge_debt(project_path: str | Path, item_id: str, *, by: str, note: s
 
 def verify_remediation(project_path: str | Path, item_ids: list[str] | None = None) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
-    before = read_json(project / ".neuroforge" / "arch" / "debt.json", {"items": {}}) or {"items": {}}
+    before = read_json(safe_project_state_path(project, "arch") / "debt.json", {"items": {}}) or {"items": {}}
     ids = list(item_ids or [i for i, v in (before.get("items") or {}).items() if v.get("status") != "resolved"])
     scan = scan_architecture(project, persist=True)
-    after = read_json(project / ".neuroforge" / "arch" / "debt.json", {"items": {}}) or {"items": {}}
+    after = read_json(safe_project_state_path(project, "arch") / "debt.json", {"items": {}}) or {"items": {}}
     items = after.get("items") or {}
     verified_resolved = [i for i in ids if (items.get(i) or {}).get("status") == "resolved"]
     still_open = [i for i in ids if (items.get(i) or {}).get("status") in {"open", "acknowledged"}]
