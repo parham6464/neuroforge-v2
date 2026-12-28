@@ -12,6 +12,8 @@ import json
 import math
 import re
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 from .analyzer import scan_project
@@ -341,7 +343,7 @@ def report(project_path: str | Path, *, request: str = "", inputs: dict[str, Any
     project = Path(project_path).expanduser().resolve()
     est = estimate(project, request=request, inputs=inputs, prices=prices)
     comp = compare(project, alternatives, priorities=priorities, prices=prices) if alternatives else None
-    out = project / ".neuroforge" / "econ"
+    out = safe_project_state_path(project, "econ")
     out.mkdir(parents=True, exist_ok=True)
     payload = {"ok": True, "domain": "Economics", "project": str(project), "generated_at": now(), "estimate": est, "comparison": comp, "templates_available": sorted(TRADEOFF_TEMPLATES)}
     write_json(out / "economics_report.json", payload)
