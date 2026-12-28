@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import pytest
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -23,7 +23,6 @@ def test_read_jsonl_keeps_only_the_latest_bounded_tail(tmp_path: Path) -> None:
     assert read_jsonl(ledger, limit=3) == [{"index": 4997}, {"index": 4998}, {"index": 4999}]
     assert read_jsonl(ledger, limit=0) == []
     assert read_jsonl(ledger, limit=-5) == []
-
 
 
 def _make_directory_symlink(link: Path, target: Path) -> None:
@@ -70,7 +69,6 @@ def test_project_state_jsonl_lock_cannot_be_redirected(tmp_path: Path) -> None:
         append_jsonl(state / "approvals.jsonl", {"approval": "not-written"})
     assert not (state / "approvals.jsonl").exists()
     assert lock_target.read_bytes() == b""
-
 
 
 def test_project_initialization_refuses_symlinked_state_root(tmp_path: Path) -> None:
