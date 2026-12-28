@@ -73,7 +73,10 @@ def list_memory(project_path: str | Path) -> list[dict[str, Any]]:
         return []
     items: list[dict[str, Any]] = []
     for path in sorted(root.rglob("*.md")):
-        text = path.read_text(encoding="utf-8", errors="replace")
+        try:
+            text = safe_neuroforge_path(path).read_text(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            continue
         title_match = re.search(r"^#\s+(.+)$", text, re.M)
         id_match = re.search(r"^id:\s*(.+)$", text, re.M)
         date_match = re.search(r"^date:\s*(.+)$", text, re.M)
