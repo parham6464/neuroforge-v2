@@ -12,7 +12,6 @@ import re
 from collections import Counter, defaultdict, deque
 from html import escape as html_escape
 from pathlib import Path
-
 from typing import Any
 
 from . import gitops
@@ -27,6 +26,7 @@ from .nfutil import (
     now,
     read,
     read_json,
+    safe_project_state_path,
     write_json,
 )
 
