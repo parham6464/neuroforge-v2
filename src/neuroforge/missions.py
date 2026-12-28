@@ -8,7 +8,7 @@ from typing import Any
 
 from .analyzer import analyze_project
 from .planner import build_plan
-from .nfutil import safe_project_state_path
+from .nfutil import safe_neuroforge_path, safe_project_state_path
 
 
 def _now() -> str:
@@ -43,8 +43,8 @@ def create_mission(project_path: str | Path, kind: str, request: str, mode: str 
             for step in plan["blueprint"]["steps"]
         ],
     }
-    (folder / f"{mission_id}.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    latest = folder / "latest.txt"
+    safe_neuroforge_path(folder / f"{mission_id}.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    latest = safe_neuroforge_path(folder / "latest.txt")
     latest.write_text(mission_id + "\n", encoding="utf-8")
     return {
         "ok": True,
@@ -97,7 +97,7 @@ def resume_mission(project_path: str | Path) -> dict[str, Any]:
     if mission:
         mission["updated_at"] = _now()
         mission["rechecked_scan"] = analysis["overview"]["summary"]
-        (mission_dir(project) / f"{mission['id']}.json").write_text(json.dumps(mission, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        safe_neuroforge_path(mission_dir(project) / f"{mission['id']}.json").write_text(json.dumps(mission, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {
         "ok": True,
         "project": str(project),
