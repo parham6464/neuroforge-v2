@@ -36,7 +36,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from .nfutil import clip, now, read_json, safe_project_state_path, write_json
+from .nfutil import clip, now, read_json, safe_neuroforge_path, safe_project_state_path, write_json
 
 QEP_PRINCIPLE = "هر تسک را طوری انجام بده که انگار تنها تسک موجود در پروژه است. تعداد تسک‌ها، حجم پروژه، فشار برای اتمام یا طولانی شدن فرایند، هرگز بهانه‌ای برای کاهش کیفیت استدلال، پیاده‌سازی یا اعتبارسنجی نیست. اگر نمی‌توانی همه کارها را با استاندارد لازم انجام دهی، دامنه اجرا را مدیریت کن؛ کیفیت را قربانی نکن."
 QEP_PRINCIPLE_EN = "Treat every task as if it were the only task in the project. Workload size, project volume, pressure to finish or long-running processes are never an excuse to reduce reasoning, implementation or verification quality. If capacity is insufficient, manage execution scope — never silently sacrifice quality."
@@ -952,7 +952,7 @@ def _create_handoff_unlocked(project: str | Path, *, objective: str = "", decisi
     out_dir.mkdir(parents=True, exist_ok=True)
     write_json(out_dir / "handoff.json", handoff)
     md = [f"# QEP Handoff · {project.name}", "", f"_Saved: {handoff['created_at']} · execution: {handoff['execution_id'] or 'none'}_", "", "## Objective", "", handoff["objective"] or "_Not stated._", "", "## Decisions", ""] + ([f"- {d}" for d in handoff["decisions"]] or ["- None"]) + ["", "## Discoveries", ""] + ([f"- {d}" for d in handoff["discoveries"]] or ["- None"]) + ["", "## Open questions", ""] + ([f"- {q}" for q in handoff["open_questions"]] or ["- None"]) + ["", "## Blockers", ""] + ([f"- {b}" for b in handoff["blockers"]] or ["- None"]) + ["", "## Tasks", "", "| Task | State | Batch | Acceptance criteria | Evidence # |", "|---|---|---|---|---|"] + [f"| {t['id']} {t['title']} | {t['state']} | {t['batch']} | {'; '.join(t['acceptance_criteria'])[:180]} | {len(t['evidence'])} |" for t in tasks_snapshot] + ["", "## Resume instructions", ""] + [f"- {r}" for r in handoff["resume_instructions"]] + [""]
-    (out_dir / "handoff.md").write_text("\n".join(md), encoding="utf-8")
+    safe_neuroforge_path(out_dir / "handoff.md").write_text("\n".join(md), encoding="utf-8")
     return {"ok": True, "domain": "QEP", "action": "handoff", "handoff": handoff, "artifacts": {"json": str(out_dir / "handoff.json"), "markdown": str(out_dir / "handoff.md")}}
 
 
