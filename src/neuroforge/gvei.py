@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-
 from typing import Any
 
 from .nfutil import clip, now, read, read_json, write_json, safe_project_state_path
