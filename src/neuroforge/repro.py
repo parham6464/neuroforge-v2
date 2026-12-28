@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .nfutil import now, read, safe_project_state_path, semver_tuple, walk_files, write_json
+from .nfutil import now, read, safe_neuroforge_path, safe_project_state_path, semver_tuple, walk_files, write_json
 
 LOCKFILES = {
     "poetry.lock": ("python", "poetry"), "uv.lock": ("python", "uv"), "Pipfile.lock": ("python", "pipenv"),
@@ -336,12 +336,12 @@ def write_manifest(project_path: str | Path, *, output_dir: str | Path | None = 
     lines += ["", "## Docker / CI", "", f"- Docker: {json.dumps(spec['docker'])}", f"- CI files: {', '.join(spec['ci']) or 'none'}", "", "## Environment keys (names only, no values)", ""]
     lines += [f"- `{k}`" for k in spec["env"]["documented_keys"] + [k for k in spec["env"]["undocumented_keys"]]] or ["- None"]
     lines += ["", "## External services / DB evidence", "", f"- {', '.join(spec['database_and_services']['detected']) or 'none detected'}", "", "## Unresolved assumptions", ""] + [f"- {x}" for x in spec["unresolved_assumptions"]]
-    (out / "ENVIRONMENT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    safe_neuroforge_path(out / "ENVIRONMENT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     repro_md = ["# Reproduction Report", "", f"- Project: `{project}`", f"- Generated: {spec['generated_at']}", "", "## Reproduction steps", ""] + [f"{i}. {s}" for i, s in enumerate(spec["install_steps"], 1)]
     repro_md += ["", "## Configuration requirements", ""] + ([f"- `{k}` (documented)" for k in spec["env"]["documented_keys"]] + [f"- `{k}` (referenced in code, not documented in a template)" for k in spec["env"]["undocumented_keys"]][:20] or ["- None detected"])
     repro_md += ["", "## External dependencies / services", ""] + ([f"- {x}" for x in spec["database_and_services"]["detected"]] or ["- None detected"]) + ["", "## Verification results", ""] + [f"- {v['check']}: **{v['status']}**" + (f" — {v.get('reason', '')}" if v.get("reason") else "") for v in spec["verification"]]
     repro_md += ["", "## Unresolved environmental assumptions", ""] + [f"- {x}" for x in spec["unresolved_assumptions"]] + ["", "No secret values are included in this report.", ""]
-    (out / "REPRODUCTION.md").write_text("\n".join(repro_md), encoding="utf-8")
+    safe_neuroforge_path(out / "REPRODUCTION.md").write_text("\n".join(repro_md), encoding="utf-8")
     spec["artifacts"] = {"directory": str(out), "environment_json": str(out / "environment.json"), "environment_md": str(out / "ENVIRONMENT.md"), "reproduction_md": str(out / "REPRODUCTION.md")}
     return spec
 
@@ -524,7 +524,7 @@ def report(project_path: str | Path, *, other_manifest: str | Path | dict[str, A
     md = ["# Reproduction Report", "", f"- Project: `{project}`", f"- Generated: {payload['generated_at']}", f"- Drift findings: **{drift['drift_count']}** (highest: {drift['highest_severity']})", "", "## Steps", ""] + [f"{i}. {s}" for i, s in enumerate(manifest["install_steps"], 1)]
     md += ["", "## Drift findings", ""] + ([f"- **{d['id']} [{d['severity']}] {d['kind']}** — {d['subject']}: {d['evidence']} → {d['remediation']}" for d in drift["drifts"]] or ["- No declaration drift detected."])
     md += ["", "## Unresolved assumptions", ""] + [f"- {x}" for x in manifest["unresolved_assumptions"]] + [""]
-    (out / "REPRODUCTION_REPORT.md").write_text("\n".join(md), encoding="utf-8")
+    safe_neuroforge_path(out / "REPRODUCTION_REPORT.md").write_text("\n".join(md), encoding="utf-8")
     payload["artifacts"]["report_md"] = str(out / "REPRODUCTION_REPORT.md")
     return payload
 
