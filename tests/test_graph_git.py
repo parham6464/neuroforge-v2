@@ -17,7 +17,7 @@ class _InteractiveStdin:
 def _approve_restore(monkeypatch, project: Path, request_id: str) -> str:
     monkeypatch.setattr(trust.sys, "stdin", _InteractiveStdin())
     monkeypatch.setattr(trust, "_local_owner_identity", lambda: "Project Owner")
-    monkeypatch.setattr("builtins.input", lambda _prompt: f"APPROVE {request_id}")
+    monkeypatch.setattr("builtins.input", lambda *_args: f"APPROVE {request_id}")
     result = trust.approve(project, request_id, approved_by="Project Owner")
     assert result["ok"] is True, result
     return result["approval"]["approval_id"]

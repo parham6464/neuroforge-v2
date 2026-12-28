@@ -26,7 +26,7 @@ def _high_risk_decision(project: Path) -> dict:
 def _issue_approval(monkeypatch, project: Path, request_id: str) -> str:
     monkeypatch.setattr(trust.sys, "stdin", _InteractiveStdin())
     monkeypatch.setattr(trust, "_local_owner_identity", lambda: "test-owner")
-    monkeypatch.setattr("builtins.input", lambda _prompt: f"APPROVE {request_id}")
+    monkeypatch.setattr("builtins.input", lambda *_args: f"APPROVE {request_id}")
     result = trust.approve(project, request_id, acknowledge_critical=True)
     assert result["ok"] is True, result
     record = result["approval"]
@@ -290,7 +290,7 @@ def test_trust_rejects_stale_approval_requests(tmp_path: Path, monkeypatch) -> N
     )
     monkeypatch.setattr(trust.sys, "stdin", _InteractiveStdin())
     monkeypatch.setattr(trust, "_local_owner_identity", lambda: "test-owner")
-    monkeypatch.setattr("builtins.input", lambda _prompt: f"APPROVE {pending['request_id']}")
+    monkeypatch.setattr("builtins.input", lambda *_args: f"APPROVE {pending['request_id']}")
     result = trust.approve(tmp_path, pending["request_id"], acknowledge_critical=True)
     assert result["ok"] is False
     assert "within five minutes" in result["error"]

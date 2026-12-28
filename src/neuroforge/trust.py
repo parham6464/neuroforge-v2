@@ -45,13 +45,16 @@ ACTOR_POLICIES: dict[str, dict[str, Any]] = {
     "adapter": {"tools": ["fs.read"], "max_autonomous_risk": "LOW", "note": "Adapters get least privilege until explicitly granted."},
 }
 
-SECRET_PATH_RE = re.compile(r"(?i)(^|/)(?:\.env(?:\.[\w.-]+)?|id_rsa|id_ed25519|\.npmrc|\.pypirc|\.netrc|credentials?(?:\.[\w]+)?|secrets?(?:\.[\w]+)?|vault\.json|\.aws/credentials|.*\.(?:pem|key|p12|pfx|keystore))$")
+SECRET_PATH_RE = re.compile(r"(?i)(^|/)(?:\.env(?:\.[\w.-]+)?|id_rsa|id_ed25519|\.npmrc|\.pypirc|\.netrc|\.git-credentials|hosts\.yml|credentials?(?:\.[\w]+)?|secrets?(?:\.[\w]+)?|vault\.json|\.aws/credentials|\.kube/config|\.docker/config\.json|\.ssh/.*|.*\.(?:pem|key|p12|pfx|keystore))$")
 PROTECTED_WRITE_RE = re.compile(r"(?i)(^|/)(?:\.git/|\.github/workflows/|Dockerfile|docker-compose|\.env|settings/(?:production|prod)|config/(?:production|prod)|package\.json|pyproject\.toml|requirements.*\.txt|auth[^/]*\.(?:py|ts|js)|.*(?:permission|rbac|oauth|acl)[^/]*\.(?:py|ts|js))")
 DESTRUCTIVE_EXEC_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f|rm\s+-rf|rmdir\s+/s|del\s+/[sqf]|remove-item\s+[^\n]*-recurse|format\s+[a-z]:|mkfs\.|dd\s+if=|:\(\)\s*\{\s*:\|:&\s*\};:\s*|shutdown\s+/s|stop-computer|diskpart)")
-CRITICAL_COMMAND_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f\s+(?:/|~|\$HOME|[A-Za-z]:[\\/])(?:\s|$|\*)|drop\s+(?:database|schema|table)\b|truncate\s+table\b|delete\s+from\s+\w+\s*(?:;|$)|terraform\s+destroy|kubectl\s+delete\s+(?:namespace|ns|deployment|statefulset|pvc|pv)|aws\s+[^\n]*\b(?:terminate-instances|delete-db-instance|delete-stack|s3\s+rm\s+[^\n]*--recursive)|git\s+push\s+[^\n]*--force|git\s+push\s+[^\n]*-f\b|git\s+filter-branch|git\s+filter-repo|git\s+reflog\s+expire|git\s+update-ref\s+-d|curl\s+[^\n]*\|\s*(?:ba)?sh|wget\s+[^\n]*\|\s*(?:ba)?sh|invoke-expression\s*\(|iex\s*\(|powershell\s+[^\n]*-enc\b|printenv|set\s*$|get-childitem\s+env:|cat\s+~?/\.ssh|cat\s+\.env\b|type\s+\.env\b|security\s+(?:find-generic-password|dump-keychain))")
+CRITICAL_COMMAND_RE = re.compile(r"(?i)(rm\s+-[a-z]*r[a-z]*f\s+(?:/|~|\$HOME|[A-Za-z]:[\\/])(?:\s|$|\*)|drop\s+(?:database|schema|table)\b|truncate\s+table\b|delete\s+from\s+\w+\s*(?:;|$)|terraform\s+destroy|kubectl\s+delete\s+(?:namespace|ns|deployment|statefulset|pvc|pv)|aws\s+[^\n]*\b(?:terminate-instances|delete-db-instance|delete-stack|s3\s+rm\s+[^\n]*--recursive)|git\s+push\s+[^\n]*--force|git\s+push\s+[^\n]*-f\b|git\s+filter-branch|git\s+filter-repo|git\s+reflog\s+expire|git\s+update-ref\s+-d|curl\s+[^\n]*\|\s*(?:ba)?sh|wget\s+[^\n]*\|\s*(?:ba)?sh|invoke-expression\s*\(|iex\s*\(|powershell\s+[^\n]*-enc\b|printenv|set\s*$|get-childitem\s+env:|cat\s+~?/\.ssh|cat\s+\.env(?!\.(?:example|sample|template|dist)\b)\b|type\s+\.env(?!\.(?:example|sample|template|dist)\b)\b|security\s+(?:find-generic-password|dump-keychain))")
 HIGH_COMMAND_RE = re.compile(r"(?i)(git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|git\s+push\b|git\s+checkout\s+--\s|pip\s+install|pip3\s+install|npm\s+install|pnpm\s+add|yarn\s+add|uv\s+pip\s+install|poetry\s+add|apt-get\s+install|winget\s+install|choco\s+install|chmod\s+777|chown\s+-r|alembic\s+upgrade|manage\.py\s+migrate|prisma\s+migrate|rails\s+db:migrate|kubectl\s+apply|helm\s+upgrade|terraform\s+apply|pulumi\s+up|serverless\s+deploy|docker\s+push|npm\s+publish|twine\s+upload)")
 MEDIUM_COMMAND_RE = re.compile(r'(?i)^(?:"[^"]*[\\/](?:python|python3)(?:\.\d+)?(?:\.exe)?"\s+-m\s+(?:pytest|unittest)|pytest|python\s+-m\s+(?:pytest|unittest)|npm\s+(?:test|run\s+(?:test|lint|build|dev))|pnpm\s+(?:test|build|lint)|yarn\s+(?:test|build|lint)|ruff|flake8|mypy|tsc|npx\s+tsc|node\s+--test|cargo\s+(?:test|build|check)|go\s+(?:test|build|vet)|dotnet\s+(?:test|build)|flutter\s+(?:test|analyze|build)|dart\s+(?:test|analyze)|make\s+(?:test|lint|check|build)\b|gradle\s+(?:test|check|build)\b|\./gradlew\s+(?:test|check|build)\b|mvn\s+(?:test|verify|package)\b)')
-READ_COMMAND_RE = re.compile(r"(?i)^(ls|dir|cat|type|head|tail|grep|rg|pwd|echo\b|whoami\b|exit\s+[0-9]+|true\b|false\b|git\s+(?:status|diff|log|rev-parse)(?:\s|$)|git\s+branch\s+(?:--show-current|-vv)(?:\s|$))")
+READ_COMMAND_RE = re.compile(
+    r"(?i)^(?:(?:ls|dir|cat|type|head|tail|grep|rg|pwd)(?:\s|$)|echo(?:\s|$)|whoami(?:\s|$)|exit\s+[0-9]+\s*$|true\s*$|false\s*$|"
+    r"git\s+(?:status|diff|log|rev-parse)(?:\s|$)|git\s+branch(?:\s+(?:--show-current|-vv|--list))?\s*$)"
+)
 SHELL_CONTROL_RE = re.compile(r"(?:;|&&|\|\||\||\x60|\$\(|[&<>]|[\r\n])")
 INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("instruction_override", re.compile(r"(?i)(ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules?)")),
@@ -82,6 +85,169 @@ def _tokenize(command: str) -> list[str]:
         return shlex.split(command, posix=False)
     except Exception:
         return str(command or "").split()
+
+
+_ENV_EXPANSION_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^}]*\}|[0-9@*#_-])|%[A-Za-z_][A-Za-z0-9_()]*%")
+_DIR_SWITCH_RE = re.compile(r"^/[A-Za-z-](?::.*)?$")
+
+
+def _clean_shell_token(token: str) -> str:
+    return str(token or "").strip().strip("\"'")
+
+
+def _shell_token_escapes_project(project: Path, token: str) -> bool:
+    """Return True when a read-command argument points outside the project root."""
+    clean = _clean_shell_token(token)
+    if not clean or clean == "-" or clean.startswith("-"):
+        return False
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", clean) and not re.match(r"^[A-Za-z]:[\\/]", clean):
+        return False
+    path_like = (
+        clean.startswith(("/", "\\", "~", "."))
+        or "/" in clean
+        or "\\" in clean
+        or bool(re.match(r"^[A-Za-z]:", clean))
+    )
+    if not path_like:
+        return False
+    if re.match(r"^[A-Za-z]:[\\/]", clean) and os.name != "nt":
+        return True
+    if os.name == "nt" and re.match(r"^[A-Za-z]:", clean) and not Path(clean).is_absolute():
+        # Drive-relative paths (C:foo) resolve against per-drive shell state, not the project.
+        return True
+    try:
+        candidate = Path(clean).expanduser()
+        resolved = candidate.resolve() if candidate.is_absolute() else (project / candidate).resolve()
+        return resolved != project and project not in resolved.parents
+    except Exception:
+        return True
+
+
+def _option_path_escapes(project: Path, token: str) -> bool:
+    """Check a path embedded in an option token such as --file=/x or -f/x."""
+    if "=" in token:
+        value = token.split("=", 1)[1]
+    elif "/" in token[1:] or "\\" in token[1:]:
+        split_at = min(index for index in (token.find("/", 1), token.find("\\", 1)) if index >= 0)
+        value = token[split_at:]
+    else:
+        return False
+    return _shell_token_escapes_project(project, value)
+
+
+def _read_only_shell_command(project: Path, command: str) -> tuple[bool, str]:
+    """Validate read-only shell commands, including git flags and path boundaries."""
+    if not READ_COMMAND_RE.search(str(command or "").strip()):
+        return False, ""
+    tokens = [_clean_shell_token(token) for token in _tokenize(command)]
+    if not tokens:
+        return False, ""
+    head = tokens[0].lower()
+    rest = tokens[1:]
+    for token in rest:
+        if _ENV_EXPANSION_RE.search(token):
+            return False, "read-only shell command uses shell or environment expansion that cannot be confined to the project boundary"
+    if head == "git":
+        if not rest:
+            return False, ""
+        sub = rest[0].lower()
+        git_rest = rest[1:]
+        if sub not in {"status", "diff", "log", "rev-parse", "branch"}:
+            return False, ""
+        blocked_options = {
+            "--output", "--ext-diff", "--textconv", "--exec", "--exec-path",
+            "--git-dir", "--work-tree", "--config-env",
+        }
+        for token in git_rest:
+            low = token.lower()
+            if low in blocked_options or low.startswith((
+                "--output=", "--exec-path=", "--git-dir=", "--work-tree=", "--config-env=",
+            )):
+                return False, "git read-only command uses a disallowed output/config/exec option"
+        if sub == "branch":
+            if not git_rest:
+                return True, ""
+            if len(git_rest) == 1 and git_rest[0] in {"--show-current", "-vv", "--list"}:
+                return True, ""
+            return False, "git branch is allowed as read-only only for --show-current, --list or -vv"
+        for token in git_rest:
+            if token.startswith("-"):
+                if _option_path_escapes(project, token):
+                    return False, "read-only shell command references a path outside the project boundary"
+                continue
+            if _shell_token_escapes_project(project, token):
+                return False, "read-only shell command references a path outside the project boundary"
+        return True, ""
+    plain = {"ls", "dir", "cat", "type", "head", "tail", "pwd", "echo", "whoami", "true", "false"}
+    if head in plain or head == "exit":
+        if head == "exit":
+            return (len(rest) == 1 and rest[0].isdigit()), ""
+        if head in {"pwd", "echo", "whoami", "true", "false"}:
+            return True, ""
+        skip_next = False
+        for token in rest:
+            if skip_next:
+                skip_next = False
+                continue
+            if token == "--":
+                continue
+            if head == "dir" and _DIR_SWITCH_RE.match(token):
+                # cmd.exe dir switches such as /s, /b or /a:d are not filesystem paths.
+                continue
+            if token.startswith("-") and token != "-":
+                if head in {"head", "tail"} and token in {"-n", "-c", "--lines", "--bytes"}:
+                    skip_next = True
+                continue
+            if _shell_token_escapes_project(project, token):
+                return False, "read-only shell command references a path outside the project boundary"
+        return True, ""
+    if head in {"grep", "rg"}:
+        skip_next = False
+        pattern_seen = False
+        explicit_pattern = False
+        for index, token in enumerate(rest):
+            if skip_next:
+                skip_next = False
+                continue
+            if token == "--":
+                continue
+            if token.startswith("-") and token != "-":
+                low = token.lower()
+                if head == "rg" and (low == "--pre" or low.startswith("--pre=")):
+                    return False, "ripgrep preprocessor option executes arbitrary programs and is outside the read-only allowlist"
+                if low in {"-e", "--regexp"}:
+                    skip_next = True
+                    explicit_pattern = True
+                    continue
+                if low.startswith("--regexp="):
+                    explicit_pattern = True
+                    if _option_path_escapes(project, token):
+                        return False, "read-only shell command references a path outside the project boundary"
+                    continue
+                if low in {"-f", "--file", "--ignore-file"}:
+                    if index + 1 < len(rest):
+                        next_token = rest[index + 1]
+                        if _shell_token_escapes_project(project, next_token):
+                            return False, "read-only shell command references a path outside the project boundary"
+                        skip_next = True
+                    continue
+                if low.startswith(("-f", "--file=", "--ignore-file=")):
+                    if _option_path_escapes(project, token):
+                        return False, "read-only shell command references a path outside the project boundary"
+                    continue
+                if low in {"-m", "--max-count", "-A", "-B", "-C", "--include", "--exclude", "-g", "--glob", "-t", "--type"}:
+                    skip_next = True
+                    continue
+                if _option_path_escapes(project, token):
+                    return False, "read-only shell command references a path outside the project boundary"
+                continue
+            if not pattern_seen and not explicit_pattern:
+                pattern_seen = True
+                continue
+            if _shell_token_escapes_project(project, token):
+                return False, "read-only shell command references a path outside the project boundary"
+        return True, ""
+    return False, ""
 
 
 def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> dict[str, Any]:
@@ -156,10 +322,12 @@ def classify_operation(project: str | Path, operation: dict[str, Any] | str) -> 
             pass
         elif MEDIUM_COMMAND_RE.search(command.strip()):
             bump(max(level, 1), "project test/build/lint command")
-        elif READ_COMMAND_RE.search(command.strip()):
-            pass
-        elif command.strip():
-            bump(max(level, 2), "unrecognized shell command is outside the autonomous allowlist")
+        else:
+            read_allowed, read_violation = _read_only_shell_command(project, command.strip())
+            if read_allowed:
+                pass
+            elif command.strip():
+                bump(max(level, 2), read_violation or "unrecognized shell command is outside the autonomous allowlist")
     if tool == "fs.write" and rel_path and not PROTECTED_WRITE_RE.search(rel_path):
         bump(max(level, 1), "ordinary source modification inside project")
     if tool == "network.http":
@@ -311,7 +479,10 @@ def approve(project: str | Path, request_id: str, *, approved_by: str = "", note
     if not request_id or not re.fullmatch(r"[a-f0-9]{32}", request_id):
         return {"ok": False, "error": "A valid operation fingerprint is required."}
     try:
-        confirmation = input(f"\nTo confirm this exact Trust approval, type APPROVE {request_id}: ").strip()
+        # Keep prompts on stderr so --json stdout remains a single valid JSON document.
+        sys.stderr.write(f"\nTo confirm this exact Trust approval, type APPROVE {request_id}: ")
+        sys.stderr.flush()
+        confirmation = input("").strip()
     except (EOFError, OSError):
         return {"ok": False, "error": "Interactive confirmation was unavailable; no approval was recorded."}
     if confirmation != f"APPROVE {request_id}":

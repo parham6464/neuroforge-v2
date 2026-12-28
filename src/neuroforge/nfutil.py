@@ -188,12 +188,30 @@ def safe_project_state_path(project: str | Path, *parts: str | Path) -> Path:
     return target
 
 
+def _neuroforge_index(parts: tuple[str, ...]) -> int | None:
+    """Locate the state directory component case-insensitively (Windows paths are case-insensitive)."""
+    return next((index for index, part in enumerate(parts) if part.lower() == ".neuroforge"), None)
+
+
 def _validate_neuroforge_path(path: Path) -> Path:
-    """Reject any existing symlink/junction below a .neuroforge path before I/O."""
-    absolute = Path(os.path.abspath(Path(path)))
-    try:
-        index = absolute.parts.index(".neuroforge")
-    except ValueError:
+    """Reject any existing symlink/junction below a .neuroforge path before I/O.
+
+    Also reject paths that lexically enter a ``.neuroforge`` directory and then
+    escape it through ``..`` (the normalized absolute path no longer contains
+    ``.neuroforge``, which previously bypassed containment validation).
+    """
+    raw = Path(path)
+    absolute = Path(os.path.abspath(raw))
+    raw_parts = raw.parts
+    raw_index = _neuroforge_index(raw_parts)
+    if raw_index is not None:
+        raw_state_root = Path(os.path.abspath(Path(*raw_parts[: raw_index + 1])))
+        try:
+            absolute.relative_to(raw_state_root)
+        except ValueError:
+            raise ValueError("Path escapes the project .neuroforge state directory.") from None
+    index = _neuroforge_index(absolute.parts)
+    if index is None:
         return absolute
     state_root = Path(*absolute.parts[: index + 1])
     if _is_symlink_or_junction(state_root):

@@ -163,7 +163,7 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     monkeypatch.setattr(trust, "_local_owner_identity", lambda: "Project Owner")
     monkeypatch.setattr(trust, "sys", sys)
     monkeypatch.setattr(sys, "stdin", InteractiveStdin())
-    monkeypatch.setattr("builtins.input", lambda prompt: f"APPROVE {decision_high['request_id']}")
+    monkeypatch.setattr("builtins.input", lambda *_args: f"APPROVE {decision_high['request_id']}")
     approved = trust.approve(project, decision_high["request_id"], approved_by="Project Owner", note="reviewed migration")
     assert approved["ok"]
     after = trust.evaluate(
@@ -197,13 +197,13 @@ def test_trust_boundary_classifies_risks_enforces_permissions_and_approvals(tmp_
     crit = trust.evaluate(project, actor="ai_agent", tool="shell.run", action="run", command="git push origin main --force")
     assert crit["decision"] == "require_approval" and crit["risk"] == "CRITICAL"
     monkeypatch.setattr(sys, "stdin", InteractiveStdin())
-    monkeypatch.setattr("builtins.input", lambda prompt: f"APPROVE {crit['request_id']}")
+    monkeypatch.setattr("builtins.input", lambda *_args: f"APPROVE {crit['request_id']}")
     wrong_ack = trust.approve(project, crit["request_id"], approved_by="Project Owner")
     assert wrong_ack["ok"]
     still = trust.evaluate(project, actor="ai_agent", tool="shell.run", action="run", command="git push origin main --force")
     assert still["decision"] == "require_approval"  # CRITICAL acknowledgement missing
     monkeypatch.setattr(sys, "stdin", InteractiveStdin())
-    monkeypatch.setattr("builtins.input", lambda prompt: f"APPROVE {crit['request_id']}")
+    monkeypatch.setattr("builtins.input", lambda *_args: f"APPROVE {crit['request_id']}")
     ack = trust.approve(project, crit["request_id"], approved_by="Project Owner", acknowledge_critical=True)
     assert ack["ok"]
     final = trust.evaluate(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +18,28 @@ def _now() -> str:
 
 def mission_dir(project_path: str | Path) -> Path:
     return safe_project_state_path(project_path, "missions")
+
+
+_MISSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+
+def _validate_mission_id(mission_id: Any) -> str:
+    if not isinstance(mission_id, str):
+        raise ValueError("mission_id must be a string.")
+    if not _MISSION_ID_RE.fullmatch(mission_id) or ".." in mission_id:
+        raise ValueError("mission_id must be a safe identifier without path separators or traversal.")
+    return mission_id
+
+
+def _mission_file(project: Path, mission_id: str) -> Path:
+    safe_id = _validate_mission_id(mission_id)
+    folder = mission_dir(project)
+    path = safe_project_state_path(project, "missions", f"{safe_id}.json")
+    try:
+        path.resolve(strict=False).relative_to(folder.resolve())
+    except (OSError, RuntimeError, ValueError):
+        raise ValueError("Mission path escapes the project state directory.") from None
+    return path
 
 
 def create_mission(project_path: str | Path, kind: str, request: str, mode: str | None = None) -> dict[str, Any]:
@@ -74,11 +97,19 @@ def latest_mission(project_path: str | Path) -> dict[str, Any] | None:
 
 def mission_status(project_path: str | Path, mission_id: str | None = None) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
+    if mission_id is not None:
+        if not isinstance(mission_id, str):
+            raise ValueError("mission_id must be a string.")
+        if not mission_id.strip():
+            mission_id = None
     if mission_id:
-        path = safe_neuroforge_path(mission_dir(project) / f"{mission_id}.json")
+        path = _mission_file(project, mission_id)
         if not path.is_file():
             raise KeyError(f"Mission not found: {mission_id}")
-        mission = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            mission = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Mission file is unreadable: {mission_id}") from exc
     else:
         mission = latest_mission(project)
     return {
@@ -97,7 +128,7 @@ def resume_mission(project_path: str | Path) -> dict[str, Any]:
     if mission:
         mission["updated_at"] = _now()
         mission["rechecked_scan"] = analysis["overview"]["summary"]
-        safe_neuroforge_path(mission_dir(project) / f"{mission['id']}.json").write_text(json.dumps(mission, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        _mission_file(project, str(mission.get("id") or "")).write_text(json.dumps(mission, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {
         "ok": True,
         "project": str(project),
