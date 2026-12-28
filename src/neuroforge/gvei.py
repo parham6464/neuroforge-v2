@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .nfutil import clip, now, read, read_json, write_json, safe_project_state_path
+from .nfutil import clip, now, read, read_json, safe_project_state_path, write_json
 
 GVEI_MODES = ["run", "intent", "reference", "bible", "engines", "gap", "plan", "validate"]
 
