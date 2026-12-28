@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import scan_project
-from .nfutil import clip, is_test_file, now, read, write_json, safe_project_state_path
+from .nfutil import clip, is_test_file, now, read, safe_project_state_path, write_json
 
 CSAE_MODES = ["run", "map", "classify", "config", "roles", "independence", "verify"]
 
