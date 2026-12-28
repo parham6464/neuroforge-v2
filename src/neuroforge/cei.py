@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import csae
 from .analyzer import scan_project
-from .nfutil import clip, now, read, write_json, safe_project_state_path
+from .nfutil import clip, now, read, safe_project_state_path, write_json
 
 CEI_MODES = ["run", "opportunities", "themes", "events", "schedule", "aesthetic", "studio", "assets", "trends", "directions"]
 VALUE_CLASSES = ["HIGH_VALUE", "CONTEXTUALLY_USEFUL", "EXPERIMENTAL", "LOW_VALUE", "NOT_RECOMMENDED"]
