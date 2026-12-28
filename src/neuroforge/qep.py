@@ -36,7 +36,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from .nfutil import clip, now, read_json, write_json
+from .nfutil import clip, now, read_json, safe_project_state_path, write_json
 
 QEP_PRINCIPLE = "هر تسک را طوری انجام بده که انگار تنها تسک موجود در پروژه است. تعداد تسک‌ها، حجم پروژه، فشار برای اتمام یا طولانی شدن فرایند، هرگز بهانه‌ای برای کاهش کیفیت استدلال، پیاده‌سازی یا اعتبارسنجی نیست. اگر نمی‌توانی همه کارها را با استاندارد لازم انجام دهی، دامنه اجرا را مدیریت کن؛ کیفیت را قربانی نکن."
 QEP_PRINCIPLE_EN = "Treat every task as if it were the only task in the project. Workload size, project volume, pressure to finish or long-running processes are never an excuse to reduce reasoning, implementation or verification quality. If capacity is insufficient, manage execution scope — never silently sacrifice quality."
@@ -538,7 +538,7 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
 
 
 def _qep_dir(project: Path) -> Path:
-    return project / ".neuroforge" / "qep"
+    return safe_project_state_path(project, "qep")
 
 
 def _read_execution(project: Path) -> dict[str, Any] | None:
