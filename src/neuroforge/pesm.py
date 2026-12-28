@@ -12,6 +12,7 @@ from typing import Any
 
 from .analyzer import CODE_EXTS, is_test_path, iter_project_files, scan_project
 from .impact import analyze_impact
+from .nfutil import safe_project_state_path
 
 PESM_PRINCIPLE = "Understand Everything. Change Only What Is Necessary. Preserve Everything Else."
 PESM_WORKFLOW = ["UNDERSTAND", "TRACE", "MAP", "ASSESS", "PLAN", "MODIFY", "VERIFY", "AUDIT"]
@@ -411,7 +412,7 @@ def _file_metrics(path: Path, rel: str) -> dict[str, Any]:
 
 
 def _baseline_dir(project: Path) -> Path:
-    return project / ".neuroforge" / "pesm"
+    return safe_project_state_path(project, "pesm")
 
 
 def load_baseline(project_path: str | Path, baseline: str | Path | dict[str, Any] | None = None) -> dict[str, Any] | None:
