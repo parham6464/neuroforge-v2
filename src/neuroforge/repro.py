@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .nfutil import now, read, semver_tuple, walk_files, write_json, safe_project_state_path
+from .nfutil import now, read, safe_project_state_path, semver_tuple, walk_files, write_json
 
 LOCKFILES = {
     "poetry.lock": ("python", "poetry"), "uv.lock": ("python", "uv"), "Pipfile.lock": ("python", "pipenv"),
