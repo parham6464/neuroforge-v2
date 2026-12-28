@@ -101,6 +101,8 @@ def test_complete_project_state_file_path_rejects_symlink(tmp_path: Path) -> Non
 
     with pytest.raises(ValueError, match="symlink or junction"):
         safe_neuroforge_path(state / "handoff.md")
+    with pytest.raises(ValueError, match="symlink or junction"):
+        write_json(state / "handoff.md", {"unsafe": True})
     assert outside.read_text(encoding="utf-8") == "keep"
 
 
