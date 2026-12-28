@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from neuroforge.nfutil import append_jsonl, read_jsonl, safe_project_state_path, write_json  # noqa: E402
+from neuroforge.project import init_project  # noqa: E402
 
 
 def test_read_jsonl_keeps_only_the_latest_bounded_tail(tmp_path: Path) -> None:
@@ -69,3 +70,17 @@ def test_project_state_jsonl_lock_cannot_be_redirected(tmp_path: Path) -> None:
         append_jsonl(state / "approvals.jsonl", {"approval": "not-written"})
     assert not (state / "approvals.jsonl").exists()
     assert lock_target.read_bytes() == b""
+
+
+
+def test_project_initialization_refuses_symlinked_state_root(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    outside = tmp_path / "outside"
+    project.mkdir()
+    outside.mkdir()
+    _make_directory_symlink(project / ".neuroforge", outside)
+
+    with pytest.raises(ValueError, match="state directory"):
+        init_project(project)
+    assert list(outside.iterdir()) == []
+    assert not (project / ".neurocode").exists()
