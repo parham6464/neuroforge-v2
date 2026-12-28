@@ -102,3 +102,19 @@ def test_complete_project_state_file_path_rejects_symlink(tmp_path: Path) -> Non
     with pytest.raises(ValueError, match="symlink or junction"):
         safe_neuroforge_path(state / "handoff.md")
     assert outside.read_text(encoding="utf-8") == "keep"
+
+
+
+def test_project_initialization_refuses_symlinked_neurocode_file(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    outside = tmp_path / "outside.txt"
+    project.mkdir()
+    outside.write_text("preserve", encoding="utf-8")
+    try:
+        (project / ".neurocode").symlink_to(outside)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks are unavailable: {exc}")
+
+    with pytest.raises(ValueError, match="neurocode file"):
+        init_project(project)
+    assert outside.read_text(encoding="utf-8") == "preserve"
