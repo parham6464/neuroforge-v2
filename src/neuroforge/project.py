@@ -13,6 +13,7 @@ from .missions import latest_mission, list_missions
 from .paths import workspace_root
 from .security import security_scan
 from .verify import _discover_test_command
+from .nfutil import safe_project_state_path
 
 
 def _now() -> str:
@@ -25,15 +26,15 @@ def init_project(project_path: str | Path, name: str | None = None) -> dict[str,
     root = workspace_root()
     created: list[str] = []
     existing: list[str] = []
-    nf = project / ".neuroforge"
+    nf = safe_project_state_path(project)
     for sub in ("memory/decisions", "memory/lessons", "memory/sessions", "memory/notes", "missions", "evidence"):
-        target = nf / sub
+        target = safe_project_state_path(project, *Path(sub).parts)
         if not target.is_dir():
             target.mkdir(parents=True, exist_ok=True)
             created.append(f".neuroforge/{sub}/")
     project_name = name or project.name
     ts = _now()
-    state_path = nf / "state.json"
+    state_path = safe_project_state_path(project, "state.json")
     if not state_path.is_file():
         state = {
             "version": "2",
@@ -50,7 +51,7 @@ def init_project(project_path: str | Path, name: str | None = None) -> dict[str,
         created.append(".neuroforge/state.json")
     else:
         existing.append(".neuroforge/state.json")
-    config_path = nf / "config.json"
+    config_path = safe_project_state_path(project, "config.json")
     if not config_path.is_file():
         cfg = {
             "version": 2,
@@ -90,7 +91,7 @@ def init_project(project_path: str | Path, name: str | None = None) -> dict[str,
 def project_status(project_path: str | Path) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
     analysis = analyze_project(project)
-    state_path = project / ".neuroforge" / "state.json"
+    state_path = safe_project_state_path(project, "state.json")
     state: dict[str, Any] = {}
     if state_path.is_file():
         try:
