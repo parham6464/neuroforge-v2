@@ -8,6 +8,7 @@ from typing import Any
 
 from .analyzer import analyze_project
 from .planner import build_plan
+from .nfutil import safe_project_state_path
 
 
 def _now() -> str:
@@ -15,7 +16,7 @@ def _now() -> str:
 
 
 def mission_dir(project_path: str | Path) -> Path:
-    return Path(project_path).expanduser().resolve() / ".neuroforge" / "missions"
+    return safe_project_state_path(project_path, "missions")
 
 
 def create_mission(project_path: str | Path, kind: str, request: str, mode: str | None = None) -> dict[str, Any]:
