@@ -6,6 +6,8 @@ import re
 from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 from .analyzer import CODE_EXTS, iter_project_files
@@ -1993,7 +1995,7 @@ def release_plan(
 
 
 def _deprecation_path(project: Path) -> Path:
-    return project / ".neuroforge" / "ere" / "deprecations.json"
+    return safe_project_state_path(project, "ere", "deprecations.json")
 
 
 def _load_deprecations(project: Path) -> dict[str, Any]:
@@ -2282,7 +2284,7 @@ def run_ere(
     if not plan.get("workflow_required") or "inventory" not in plan or not isinstance(plan.get("inventory"), dict) or "versions" not in plan["inventory"]:
         plan["inventory"] = build_inventory(project)
     if output_dir is None:
-        output_dir = project / ".neuroforge" / "ere"
+        output_dir = safe_project_state_path(project, "ere")
     plan["artifacts"] = write_ere_artifacts(output_dir, plan)
     return plan
 
