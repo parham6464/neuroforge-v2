@@ -6,12 +6,10 @@ import re
 from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
-
 from typing import Any
 
-from .nfutil import safe_project_state_path
-
 from .analyzer import CODE_EXTS, iter_project_files
+from .nfutil import safe_project_state_path
 
 ERE_MODES = ("inventory", "contracts", "schema", "risk", "plan", "deprecation", "run")
 RISK_LEVELS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
