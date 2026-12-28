@@ -25,6 +25,7 @@ from .nfutil import (
     now,
     read,
     read_json,
+    safe_neuroforge_path,
     safe_project_state_path,
     write_json,
 )
@@ -258,7 +259,7 @@ def _save_graph(out_dir: Path, graph: dict[str, Any], scanned: dict[str, Any] | 
     ship = {k: v for k, v in graph.items() if k != "file_stats"}
     write_json(out_dir / "graph.json", ship)
     write_json(out_dir / "fingerprint.json", {"fingerprint": graph["fingerprint"], "files": graph["file_stats"], "generated_at": graph["generated_at"]})
-    (out_dir / "GRAPH_REPORT.md").write_text(render_report(graph), encoding="utf-8")
+    safe_neuroforge_path(out_dir / "GRAPH_REPORT.md").write_text(render_report(graph), encoding="utf-8")
 
 
 def render_report(graph: dict[str, Any]) -> str:
@@ -414,7 +415,7 @@ def status(project_path: str | Path) -> dict[str, Any]:
 
 
 def write_html(graph: dict[str, Any], output: str | Path) -> str:
-    out = Path(output).expanduser().resolve()
+    out = safe_neuroforge_path(Path(output).expanduser().resolve())
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_html(graph), encoding="utf-8")
     return str(out)
