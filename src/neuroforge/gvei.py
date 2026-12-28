@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 from .nfutil import clip, now, read, read_json, write_json
@@ -227,7 +229,7 @@ def compose_references(references: list[dict[str, Any]], *, target_label: str = 
 
 
 def _bible_path(project: Path) -> Path:
-    return project / ".neuroforge" / "gvei" / "visual-bible.json"
+    return safe_project_state_path(project, "gvei", "visual-bible.json")
 
 
 def default_bible(project: Path, engine: dict[str, Any]) -> dict[str, Any]:
@@ -271,7 +273,7 @@ def update_bible(project: str | Path, patch: dict[str, Any], *, approved_by: str
         bible.setdefault("approved_decisions", []).append({"at": now(), "by": approved_by.strip() or "unspecified", "changed": changed, "reason": clip(reason, 300)})
         bible["approved_decisions"] = bible["approved_decisions"][-60:]
     bible["updated_at"] = now()
-    out_dir = project / ".neuroforge" / "gvei"
+    out_dir = safe_project_state_path(project, "gvei")
     out_dir.mkdir(parents=True, exist_ok=True)
     write_json(_bible_path(project), bible)
     md = render_bible_md(bible)
@@ -442,7 +444,7 @@ def record_validation(project: str | Path, *, iteration: int = 1, action: str = 
     allowed = {"improved", "partial", "not_improved", "worse", "unverified"}
     verdict = verdict if verdict in allowed and verdict != "unverified" else "unverified"
     record = {"iteration": int(iteration), "at": now(), "action": clip(action, 240), "before": str(before)[:500], "after": str(after)[:500], "observations": observations or {}, "target": target or {}, "verdict": verdict, "notes": clip(notes, 500), "evidence": {"before": str(before)[:500], "after": str(after)[:500], "type": "pixel_evidence" if pixel_evidence else "reported_observation"}, "honesty": "Visual improvement is claimed only for dimensions supported by inspected output evidence; code correctness is not visual validation."}
-    path = project / ".neuroforge" / "gvei" / "validation-log.json"
+    path = safe_project_state_path(project, "gvei", "validation-log.json")
     store = read_json(path, {"schema": "gvei-validation-log/v1", "entries": []}) or {"schema": "gvei-validation-log/v1", "entries": []}
     store.setdefault("entries", []).append(record)
     write_json(path, store)
@@ -493,7 +495,7 @@ def run_gvei(project_path: str | Path, request: str = "", *, mode: str = "run", 
             return {**update_bible(project, bible_patch, approved_by=approved_by, reason=request), "mode": mode}
         bible = read_bible(project)
         engine = detect_engine(project)
-        return {"ok": True, "domain": "GVEI", "mode": mode, "bible": bible or default_bible(project, engine), "exists": bible is not None, "markdown_path": str(project / ".neuroforge" / "gvei" / "GAME_VISUAL_BIBLE.md"), "engine": engine}
+        return {"ok": True, "domain": "GVEI", "mode": mode, "bible": bible or default_bible(project, engine), "exists": bible is not None, "markdown_path": str(safe_project_state_path(project, "gvei", "GAME_VISUAL_BIBLE.md")), "engine": engine}
     if mode == "gap":
         return {**gap_analysis(project, request, current=current, target=target, references=references), "mode": mode}
     if mode == "plan":
@@ -508,7 +510,7 @@ def run_gvei(project_path: str | Path, request: str = "", *, mode: str = "run", 
     composed = compose_references(refs, target_label=request) if refs else None
     plan = visual_plan(project, request, current=current, target=target, references=refs or None, engine_change_requested=engine_change_requested)
     bible = read_bible(project)
-    out_dir = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "gvei"
+    out_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "gvei")
     out_dir.mkdir(parents=True, exist_ok=True)
     write_json(out_dir / "GVEI_REPORT.json", {"engine": engine, "intent": intent, "reference_composition": composed, "plan": plan, "bible_exists": bible is not None})
     lines = ["# GVEI — Game Visual & Experience Intelligence", "", f"- Project: `{project}` · Engine: **{engine['engine_name']}** ({engine['engine']}) {engine.get('version', '')}", f"- Request: {request}", "", "## Visual intent (what you actually mean)", "", f"- Primary: **{intent['primary_label']}** — {intent['understanding_simple']}", "- Dimensions: " + "، ".join(f"{d['label']} {d['hits']}" for d in intent["dimensions"]), "", "## Engine-aware plan (cheap & reversible first — engine upgrade NOT assumed)", "", f"- Engine upgrade recommended: **{plan['engine_upgrade']['recommended']}** — {plan['engine_upgrade']['why']}"]
