@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import scan_project
-from .nfutil import clip, is_test_file, now, read, safe_project_state_path, write_json
+from .nfutil import clip, is_test_file, now, read, safe_neuroforge_path, safe_project_state_path, write_json
 
 CSAE_MODES = ["run", "map", "classify", "config", "roles", "independence", "verify"]
 
@@ -620,9 +620,9 @@ def run_csae(project_path: str | Path, request: str = "", *, mode: str = "run", 
     md += [f"- {m['operation_id']} · {m['label']} (+{round(m['gain_if_implemented'] * 100, 1)} pts if implemented)" for m in independence["missing_capabilities_by_impact"][:8]]
     md += ["", "## Still developer-owned (by design)", ""] + [f"- {x}" for x in independence["still_requires_developer"]]
     md += ["", "## Limitations", ""] + [f"- {x}" for x in cmap["limitations"]] + [f"- Verification level: **{verification['verification_level']}** — {verification['rule']}", ""]
-    (out_dir / "ADMIN_CAPABILITY_MAP.md").write_text("\n".join(md), encoding="utf-8")
-    (out_dir / "CLIENT_INDEPENDENCE_ASSESSMENT.md").write_text("# Client Independence Assessment\n\n" + "\n".join(md[md.index("## Client Independence"):]), encoding="utf-8")
-    (out_dir / "ADMIN_VERIFICATION_REPORT.md").write_text("# Admin Verification Report (static)\n\n- Verification level: **static_evidence_only**\n\n" + "\n".join(f"- **{c['check']}**: {c['status']} — {c['evidence']}" for c in verification["checks"]) + "\n\n## Required runtime checks before claiming verified\n\n" + "\n".join(f"- {x}" for x in verification["required_runtime_checks"]) + "\n", encoding="utf-8")
+    safe_neuroforge_path(out_dir / "ADMIN_CAPABILITY_MAP.md").write_text("\n".join(md), encoding="utf-8")
+    safe_neuroforge_path(out_dir / "CLIENT_INDEPENDENCE_ASSESSMENT.md").write_text("# Client Independence Assessment\n\n" + "\n".join(md[md.index("## Client Independence"):]), encoding="utf-8")
+    safe_neuroforge_path(out_dir / "ADMIN_VERIFICATION_REPORT.md").write_text("# Admin Verification Report (static)\n\n- Verification level: **static_evidence_only**\n\n" + "\n".join(f"- **{c['check']}**: {c['status']} — {c['evidence']}" for c in verification["checks"]) + "\n\n## Required runtime checks before claiming verified\n\n" + "\n".join(f"- {x}" for x in verification["required_runtime_checks"]) + "\n", encoding="utf-8")
     artifacts = {"directory": str(out_dir), "map_md": str(out_dir / "ADMIN_CAPABILITY_MAP.md"), "map_json": str(out_dir / "ADMIN_CAPABILITY_MAP.json"), "config_schema_json": str(out_dir / "CONFIGURATION_SCHEMA.json"), "roles_json": str(out_dir / "ROLE_PERMISSION_MATRIX.json"), "independence_json": str(out_dir / "CLIENT_INDEPENDENCE_ASSESSMENT.json"), "verification_md": str(out_dir / "ADMIN_VERIFICATION_REPORT.md")}
     return {"ok": True, "domain": "CSAE", "mode": "run", "project": str(project), "generated_at": now(), "product_context": cmap["product_context"], "domain_label": cmap["domain_label"], "admin_modules": [{"id": m["id"], "title": m["title"], "entities": m["entities"], "highest_risk": m["highest_risk"]} for m in cmap["admin_modules"]], "excluded_modules": cmap["excluded_modules"], "total_operations": len(cmap["operations"]), "roles": [r["name"] for r in cmap["roles_permissions"]["roles"]], "client_independence": independence["client_independence"], "missing_capabilities_by_impact": independence["missing_capabilities_by_impact"][:8], "verification": {"verification_level": verification["verification_level"], "passed_checks": verification["passed_checks"], "operations_verified": verification["operations_verified"]}, "artifacts": artifacts, "source_modified": False, "limitations": cmap["limitations"]}
 
