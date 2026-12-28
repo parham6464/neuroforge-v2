@@ -15,7 +15,6 @@ import re
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
-
 from typing import Any
 
 from .analyzer import scan_project
