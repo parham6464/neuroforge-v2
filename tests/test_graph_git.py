@@ -96,7 +96,30 @@ def test_graph_html_escapes_untrusted_metadata_and_dynamic_labels(tmp_path: Path
         "project": str(tmp_path / malicious_name),
         "generated_at": "<svg>",
         "stats": {"files_total": "<b>", "edges_shown": "<b>", "files_shown": "<b>", "max_nodes": "<b>", "inferred_edges": "<b>"},
-        "nodes": [{"id": "</script><script>alert(1)</script>"}],
+        "nodes": [
+            {
+                "id": "</script><script>alert(1)</script>",
+                "language": "<img src=x onerror=alert(2)>",
+                "kind": "\"><svg onload=alert(3)>",
+                "routes": ["<script>alert(4)</script>"],
+            }
+        ],
+        "edges": [
+            {
+                "source": "<svg onload=alert(5)>",
+                "target": "javascript:alert(6)",
+                "kind": "<iframe src=x>",
+                "confidence": "\"><script>alert(7)</script>",
+            }
+        ],
+        "communities": [{"id": 1, "label": "<img src=x onerror=alert(8)>", "size": 1}],
+        "hot_files": [
+            {
+                "path": "<svg onload=alert(9)>",
+                "label": "<img src=x onerror=alert(10)>",
+                "indegree": "<script>alert(11)</script>",
+            }
+        ],
     }
     rendered = graph.render_html(payload)
 
@@ -106,6 +129,19 @@ def test_graph_html_escapes_untrusted_metadata_and_dynamic_labels(tmp_path: Path
     assert "<img src=x onerror=alert(1)>" not in rendered
     assert "</script><script>alert(1)" not in rendered
     assert "const esc =" in rendered
+    for payload_marker in (
+        "<img src=x onerror=alert(2)>",
+        "<svg onload=alert(3)>",
+        "<script>alert(4)</script>",
+        "<svg onload=alert(5)>",
+        "<iframe src=x>",
+        "<script>alert(7)</script>",
+        "<img src=x onerror=alert(8)>",
+        "<svg onload=alert(9)>",
+        "<img src=x onerror=alert(10)>",
+        "<script>alert(11)</script>",
+    ):
+        assert payload_marker not in rendered
     for escaped_slot in ("${esc(other)}", "${esc(h.path)}", "${esc(c.label)}", "esc(x)", "esc(t)"):
         assert escaped_slot in rendered
 
