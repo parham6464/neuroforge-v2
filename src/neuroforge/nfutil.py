@@ -241,7 +241,7 @@ _APPEND_JSONL_THREAD_LOCK = threading.RLock()
 
 @contextmanager
 def _append_jsonl_process_lock(path: Path):
-    lock_path = path.with_name(path.name + ".lock")
+    lock_path = _validate_neuroforge_path(path.with_name(path.name + ".lock"))
     with lock_path.open("a+b") as lock:
         if os.name == "nt":
             import msvcrt
