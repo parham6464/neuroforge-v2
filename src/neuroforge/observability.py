@@ -13,11 +13,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-from .nfutil import append_jsonl, now, read_jsonl, redact, write_json
+from .nfutil import append_jsonl, now, read_jsonl, redact, safe_project_state_path, write_json
 
 
 def _ledger(project: Path) -> Path:
-    return project / ".neuroforge" / "obs" / "ledger.jsonl"
+    return safe_project_state_path(project, "obs", "ledger.jsonl")
 
 
 def _event_id() -> str:
