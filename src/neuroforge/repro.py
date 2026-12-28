@@ -13,6 +13,8 @@ import platform
 import re
 import sys
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 from .nfutil import now, read, semver_tuple, walk_files, write_json
@@ -326,7 +328,7 @@ def _install_steps(spec: dict[str, Any]) -> list[str]:
 def write_manifest(project_path: str | Path, *, output_dir: str | Path | None = None) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
     spec = build_environment_spec(project)
-    out = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "repro"
+    out = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "repro")
     out.mkdir(parents=True, exist_ok=True)
     spec["install_steps"] = _install_steps(spec)
     spec["verification"] = [{"check": "manifest generation", "status": "passed", "evidence": "derived from real repository files (read-only)"}, {"check": "fresh-machine setup verification", "status": "not_run", "reason": "No install/build was executed by this read-only command."}]
@@ -517,7 +519,7 @@ def report(project_path: str | Path, *, other_manifest: str | Path | dict[str, A
     project = Path(project_path).expanduser().resolve()
     manifest = write_manifest(project)
     drift = detect_drift(project, other_manifest)
-    out = project / ".neuroforge" / "repro"
+    out = safe_project_state_path(project, "repro")
     payload = {"ok": True, "domain": "Reproducibility", "project": str(project), "generated_at": now(), "manifest": manifest, "drift": drift, "artifacts": {"environment": str(out / "environment.json"), "environment_md": str(out / "ENVIRONMENT.md"), "reproduction_md": str(out / "REPRODUCTION.md")}}
     write_json(out / "drift.json", drift)
     write_json(out / "reproduction_report.json", payload)
