@@ -15,7 +15,7 @@ from typing import Any
 
 from . import graph
 from .analyzer import scan_project
-from .nfutil import CODE_EXTS, CONFIG_NAMES, is_test_file, now, read, read_json, write_json
+from .nfutil import CODE_EXTS, CONFIG_NAMES, is_test_file, now, read, read_json, safe_project_state_path, write_json
 
 TWIN_SCHEMA_VERSION = 2
 TWIN_BLIND_SPOTS = [
@@ -27,7 +27,7 @@ TWIN_BLIND_SPOTS = [
 
 
 def _twin_dir(project: Path) -> Path:
-    return project / ".neuroforge" / "twin"
+    return safe_project_state_path(project, "twin")
 
 
 def _file_stats(project: Path, files: list[str]) -> dict[str, dict[str, Any]]:
