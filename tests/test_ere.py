@@ -231,6 +231,12 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
         ("ALTER TABLE orders SET (fillfactor=80);", "UNCLASSIFIED_ALTER", "HIGH", False),
         ("RENAME TABLE orders TO archived_orders;", "RENAME_TABLE", "HIGH", False),
         ("CREATE OR REPLACE VIEW public.order_summary AS SELECT id FROM orders;", "CREATE_OR_REPLACE_OBJECT", "HIGH", False),
+        ("GRANT SELECT ON TABLE orders TO app_role;", "PRIVILEGE_CHANGE", "HIGH", False),
+        ("REVOKE ALL PRIVILEGES ON TABLE orders FROM app_role;", "PRIVILEGE_CHANGE", "HIGH", False),
+        ("CREATE SCHEMA reporting;", "CREATE_OBJECT", "HIGH", False),
+        ("CREATE USER app_reader;", "CREATE_OBJECT", "HIGH", False),
+        ("CREATE VIEW active_orders AS SELECT id FROM orders;", "CREATE_OBJECT", "MEDIUM", False),
+        ("CREATE MATERIALIZED VIEW order_summary AS SELECT id FROM orders;", "CREATE_OBJECT", "MEDIUM", False),
     )
     for statement, expected_op, expected_risk, expected_data_loss in ddl_cases:
         analyzed = ere.analyze_sql_text(statement)
