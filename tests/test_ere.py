@@ -214,6 +214,29 @@ def test_ere_schema_migration_analysis_expand_contract_and_unsafe_rollback(tmp_p
     assert drop_view["operations"][0]["op"] == "DROP_VIEW"
     assert drop_view["risk"] == "HIGH" and drop_view["data_loss"] is False
 
+    # Other destructive/behavioral DDL must not be mislabeled as harmless OTHER_SQL.
+    ddl_cases = (
+        ("DROP MATERIALIZED VIEW IF EXISTS public.order_summary;", "DROP_MATERIALIZED_VIEW", "HIGH", False),
+        ("DROP SEQUENCE IF EXISTS public.order_number_seq;", "DROP_SEQUENCE", "HIGH", True),
+        ("DROP TYPE IF EXISTS public.order_state CASCADE;", "DROP_TYPE", "HIGH", True),
+        ("DROP FUNCTION IF EXISTS public.recalculate_total(integer);", "DROP_FUNCTION", "HIGH", False),
+        ("DROP PROCEDURE IF EXISTS public.archive_orders();", "DROP_PROCEDURE", "HIGH", False),
+        ("DROP TRIGGER IF EXISTS update_orders ON orders;", "DROP_TRIGGER", "HIGH", False),
+        ("DROP EVENT IF EXISTS cleanup_orders;", "DROP_EVENT", "HIGH", False),
+        ("DROP USER IF EXISTS legacy_app;", "DROP_PRINCIPAL", "HIGH", False),
+        ("ALTER TABLE orders DROP PARTITION p2024;", "DROP_PARTITION", "CRITICAL", True),
+        ("ALTER TABLE orders TRUNCATE PARTITION p2024;", "TRUNCATE_PARTITION", "CRITICAL", True),
+        ("DROP INDEX CONCURRENTLY IF EXISTS idx_orders_created;", "DROP_INDEX", "MEDIUM", False),
+        ("DROP OPERATOR IF EXISTS custom_operator;", "DROP_OBJECT", "HIGH", False),
+        ("ALTER TABLE orders SET (fillfactor=80);", "UNCLASSIFIED_ALTER", "HIGH", False),
+    )
+    for statement, expected_op, expected_risk, expected_data_loss in ddl_cases:
+        analyzed = ere.analyze_sql_text(statement)
+        assert analyzed["operations"][0]["op"] == expected_op, statement
+        assert analyzed["risk"] == expected_risk, statement
+        assert analyzed["data_loss"] is expected_data_loss, statement
+
+
     multiline = ere.analyze_sql_text("-- schema cleanup\n\nTRUNCATE TABLE orders;\n\nDROP VIEW active_orders;")
     assert [op["line"] for op in multiline["operations"]] == [3, 5]
 
