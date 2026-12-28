@@ -63,7 +63,10 @@ def test_project_state_jsonl_lock_cannot_be_redirected(tmp_path: Path) -> None:
     outside.mkdir()
     lock_target = outside / "external.lock"
     lock_target.write_bytes(b"")
-    (state / "approvals.jsonl.lock").symlink_to(lock_target)
+    try:
+        (state / "approvals.jsonl.lock").symlink_to(lock_target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks are unavailable: {exc}")
 
     with pytest.raises(ValueError, match="symlink or junction"):
         append_jsonl(state / "approvals.jsonl", {"approval": "not-written"})
