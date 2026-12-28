@@ -595,6 +595,28 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
                 "risk": "HIGH",
                 "reason": "replaces an existing database object and may change behavior or compatibility for current consumers",
             }
+        if not op and re.match(r"^\s*(?:grant|revoke)\b", low):
+            privilege_operation = re.match(r"^\s*(grant|revoke)\b", low)
+            op = {
+                "op": "PRIVILEGE_CHANGE",
+                "operation": privilege_operation.group(1).upper() if privilege_operation else "UNKNOWN",
+                "line": line,
+                "destructive": False,
+                "risk": "HIGH",
+                "reason": "changes database privileges and may expose data or break application access",
+            }
+        if not op and re.match(r"^\s*create\s+", low):
+            create_match = re.match(r"^\s*create\s+(?:temporary\s+|temp\s+|unique\s+)?(materialized\s+view|[a-z_]+)", low)
+            object_type = create_match.group(1).upper().replace(" ", "_") if create_match else "UNKNOWN"
+            high_risk_types = {"DATABASE", "SCHEMA", "USER", "ROLE", "LOGIN", "ACCOUNT", "EXTENSION", "FUNCTION", "PROCEDURE", "TRIGGER", "EVENT"}
+            op = {
+                "op": "CREATE_OBJECT",
+                "object_type": object_type,
+                "line": line,
+                "destructive": False,
+                "risk": "HIGH" if object_type in high_risk_types else "MEDIUM",
+                "reason": "creates a database object; permissions, runtime behavior or compatibility may change",
+            }
         if not op:
             op = {"op": "OTHER_SQL", "line": line, "destructive": False, "risk": "LOW", "reason": "no destructive DDL pattern detected"}
         additional_ops: list[dict[str, Any]] = []
