@@ -26,7 +26,7 @@ def init_project(project_path: str | Path, name: str | None = None) -> dict[str,
     root = workspace_root()
     created: list[str] = []
     existing: list[str] = []
-    nf = safe_project_state_path(project)
+    safe_project_state_path(project)
     for sub in ("memory/decisions", "memory/lessons", "memory/sessions", "memory/notes", "missions", "evidence"):
         target = safe_project_state_path(project, *Path(sub).parts)
         if not target.is_dir():
