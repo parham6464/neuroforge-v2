@@ -987,3 +987,29 @@ def test_qep_handoff_create_and_resume_use_process_local_thread_guard(tmp_path: 
     resumed = qep.resume_from_handoff(project)
     assert resumed["ok"] is True
     assert guard.entered == 2
+
+
+
+def test_qep_casefolds_file_and_resource_conflicts_and_validates_capacity() -> None:
+    plan = qep.plan_workload(
+        [
+            {"id": "A", "title": "Update authentication module", "files": ["src/Auth.py"], "resources": ["Postgres"]},
+            {"id": "B", "title": "Update authentication helper", "files": ["src/auth.py"], "resources": ["postgres"]},
+        ],
+        capacity=2,
+    )
+    assert plan["ok"] is True
+    by_id = {task["id"]: task for task in plan["tasks"]}
+    assert by_id["A"]["batch"] != by_id["B"]["batch"]
+    batch_a = next(batch for batch in plan["batches"] if batch["batch"] == by_id["A"]["batch"])
+    batch_b = next(batch for batch in plan["batches"] if batch["batch"] == by_id["B"]["batch"])
+    assert "src/Auth.py" in batch_a["resources"]
+    assert "src/auth.py" in batch_b["resources"]
+    assert all("conflict_set" not in batch and "resource_set" not in batch for batch in plan["batches"])
+
+    for invalid_capacity in (True, False, 1.5, "2", -1):
+        invalid = qep.plan_workload([{"id": "A", "title": "Small fix"}], capacity=invalid_capacity)
+        assert invalid["ok"] is False and invalid["error"] == "invalid_capacity"
+
+    paused = qep.plan_workload([{"id": "A", "title": "Small fix"}], capacity=0)
+    assert paused["ok"] is True and paused["paused"] is True and paused["batches"] == []
