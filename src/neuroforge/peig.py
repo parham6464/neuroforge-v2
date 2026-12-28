@@ -15,7 +15,7 @@ from typing import Any
 
 from . import gitops, security
 from .analyzer import scan_project
-from .nfutil import clip, is_test_file, line_of, now, read, rel, walk_files, write_json, safe_project_state_path
+from .nfutil import clip, is_test_file, line_of, now, read, rel, safe_project_state_path, walk_files, write_json
 
 PEIG_MODES = ["audit", "policy", "identity", "remediate", "run"]
 
