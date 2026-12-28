@@ -9,7 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neuroforge.nfutil import append_jsonl, read_jsonl, safe_project_state_path, write_json  # noqa: E402
+from neuroforge.nfutil import append_jsonl, read_jsonl, safe_neuroforge_path, safe_project_state_path, write_json  # noqa: E402
 from neuroforge.project import init_project  # noqa: E402
 
 
@@ -85,3 +85,20 @@ def test_project_initialization_refuses_symlinked_state_root(tmp_path: Path) -> 
         init_project(project)
     assert list(outside.iterdir()) == []
     assert not (project / ".neurocode").exists()
+
+
+
+def test_complete_project_state_file_path_rejects_symlink(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    state = project / ".neuroforge" / "qep"
+    outside = tmp_path / "outside.txt"
+    state.mkdir(parents=True)
+    outside.write_text("keep", encoding="utf-8")
+    try:
+        (state / "handoff.md").symlink_to(outside)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"file symlinks are unavailable: {exc}")
+
+    with pytest.raises(ValueError, match="symlink or junction"):
+        safe_neuroforge_path(state / "handoff.md")
+    assert outside.read_text(encoding="utf-8") == "keep"
