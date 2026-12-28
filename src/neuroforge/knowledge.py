@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .nfutil import now, read, semver_tuple, write_json
+from .nfutil import now, read, safe_project_state_path, semver_tuple, write_json
 
 SOURCE_TYPES: dict[str, dict[str, Any]] = {
     "official_docs": {"weight": 0.92, "max_age_days": 540, "label": "Official documentation"},
@@ -37,7 +37,7 @@ STOP = {"the", "and", "for", "with", "that", "this", "from", "into", "using", "u
 
 
 def _store_path(project: Path) -> Path:
-    return project / ".neuroforge" / "knowledge" / "claims.json"
+    return safe_project_state_path(project, "knowledge", "claims.json")
 
 
 def _load(project: Path) -> dict[str, Any]:

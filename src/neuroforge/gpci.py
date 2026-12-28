@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import gvei
-from .nfutil import clip, now, read, read_json, walk_files, write_json
+from .nfutil import clip, now, read, read_json, safe_neuroforge_path, safe_project_state_path, walk_files, write_json
 
 GPCI_MODES = ["run", "discover", "features", "requirements", "dependencies", "assess", "verify"]
 
@@ -615,7 +615,7 @@ def detect_feature_implementation(f: dict[str, Any], code_text: str, ctx: dict[s
 
 
 def _verification_path(project: Path) -> Path:
-    return project / ".neuroforge" / "gpci" / "verification-log.json"
+    return safe_project_state_path(project, "gpci", "verification-log.json")
 
 
 def load_verifications(project: str | Path) -> dict[str, dict[str, Any]]:
@@ -902,10 +902,10 @@ def run_gpci(project_path: str | Path, request: str = "", *, mode: str = "run", 
     summary = _summarize(matrix, ctx)
     deps_info = dependency_analysis(matrix, ctx)
     discovery = feature_discovery(ctx)
-    out_dir = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "gpci"
+    out_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "gpci")
     out_dir.mkdir(parents=True, exist_ok=True)
     md = _matrix_md(ctx, matrix, summary, deps_info)
-    (out_dir / "GAME_PRODUCT_REQUIREMENTS.md").write_text(md + "\n", encoding="utf-8")
+    safe_neuroforge_path(out_dir / "GAME_PRODUCT_REQUIREMENTS.md").write_text(md + "\n", encoding="utf-8")
     payload = {
         "ok": True, "domain": "GPCI", "mode": mode, "project": str(project), "project_name": ctx["project_name"], "generated_at": now(),
         "context": {k: ctx[k] for k in ("engine", "engine_name", "engine_version", "engine_confidence", "genre", "genre_label", "genre_source", "platforms", "platform_source", "multiplayer", "multiplayer_source", "has_dialogue", "dialogue_source", "has_voice", "has_audio", "languages", "multi_language", "rtl_requested", "distribution", "audience", "is_2d", "systems", "assumptions", "open_questions", "evidence", "overrides", "discovery_method")},

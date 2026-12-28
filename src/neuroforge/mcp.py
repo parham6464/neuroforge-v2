@@ -35,6 +35,7 @@ from .analyzer import analyze_project
 from .impact import analyze_impact
 from .memory import add_memory, search_memory
 from .missions import create_mission, mission_status, resume_mission
+from .nfutil import safe_project_state_path
 from .planner import build_plan
 from .project import project_maturity
 from .verify import run_verify
@@ -313,7 +314,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None, default_project: str)
             opps = pxi.discover_opportunities(project, request_text, frame=product)
             audit = pxi.quality_audit(project, request_text, frame=product, opportunities=opps, measurements=measurements)
             return pxi.validation_plan(project, request_text, product, opps, audit)
-        out_dir = args.get("output_dir") or str(Path(project).expanduser().resolve() / ".neuroforge" / "pxi")
+        out_dir = args.get("output_dir") or str(safe_project_state_path(project, "pxi"))
         return pxi.run_pxi(project, request_text, mode="full", measurements=measurements, output_dir=out_dir, research_notes=list(args.get("research_notes") or []))
     if name == "ere":
         action = str(args.get("action") or "inventory")

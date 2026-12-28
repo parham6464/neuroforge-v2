@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import analyze_project
+from .nfutil import safe_neuroforge_path, safe_project_state_path
 from .planner import build_plan
 
 
@@ -15,7 +16,7 @@ def _now() -> str:
 
 
 def mission_dir(project_path: str | Path) -> Path:
-    return Path(project_path).expanduser().resolve() / ".neuroforge" / "missions"
+    return safe_project_state_path(project_path, "missions")
 
 
 def create_mission(project_path: str | Path, kind: str, request: str, mode: str | None = None) -> dict[str, Any]:
@@ -42,8 +43,8 @@ def create_mission(project_path: str | Path, kind: str, request: str, mode: str 
             for step in plan["blueprint"]["steps"]
         ],
     }
-    (folder / f"{mission_id}.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    latest = folder / "latest.txt"
+    safe_neuroforge_path(folder / f"{mission_id}.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    latest = safe_neuroforge_path(folder / "latest.txt")
     latest.write_text(mission_id + "\n", encoding="utf-8")
     return {
         "ok": True,
@@ -59,7 +60,7 @@ def list_missions(project_path: str | Path, limit: int = 10) -> list[dict[str, A
     missions: list[dict[str, Any]] = []
     for path in folder.glob("mission-*.json"):
         try:
-            missions.append(json.loads(path.read_text(encoding="utf-8")))
+            missions.append(json.loads(safe_neuroforge_path(path).read_text(encoding="utf-8")))
         except Exception:
             continue
     missions.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
@@ -74,7 +75,7 @@ def latest_mission(project_path: str | Path) -> dict[str, Any] | None:
 def mission_status(project_path: str | Path, mission_id: str | None = None) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
     if mission_id:
-        path = mission_dir(project) / f"{mission_id}.json"
+        path = safe_neuroforge_path(mission_dir(project) / f"{mission_id}.json")
         if not path.is_file():
             raise KeyError(f"Mission not found: {mission_id}")
         mission = json.loads(path.read_text(encoding="utf-8"))
@@ -96,7 +97,7 @@ def resume_mission(project_path: str | Path) -> dict[str, Any]:
     if mission:
         mission["updated_at"] = _now()
         mission["rechecked_scan"] = analysis["overview"]["summary"]
-        (mission_dir(project) / f"{mission['id']}.json").write_text(json.dumps(mission, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        safe_neuroforge_path(mission_dir(project) / f"{mission['id']}.json").write_text(json.dumps(mission, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {
         "ok": True,
         "project": str(project),

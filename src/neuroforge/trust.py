@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .nfutil import append_jsonl, now, read_jsonl, redact
+from .nfutil import append_jsonl, now, read_jsonl, redact, safe_project_state_path
 
 RISK_LEVELS = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
@@ -206,7 +206,7 @@ def _request_key(payload: dict[str, Any], project: Path) -> str:
 
 
 def _approvals(project: Path) -> list[dict[str, Any]]:
-    return read_jsonl(project / ".neuroforge" / "trust" / "approvals.jsonl", limit=10000)
+    return read_jsonl(safe_project_state_path(project, "trust", "approvals.jsonl"), limit=10000)
 
 
 _APPROVAL_THREAD_LOCK = threading.RLock()
@@ -216,7 +216,7 @@ _APPROVAL_THREAD_LOCK = threading.RLock()
 def _approval_lock(project: Path):
     """Serialize approval issuance/consumption across threads and processes."""
     with _APPROVAL_THREAD_LOCK:
-        lock_path = project / ".neuroforge" / "trust" / ".approvals.lock"
+        lock_path = safe_project_state_path(project, "trust", ".approvals.lock")
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         with lock_path.open("a+b") as handle:
             if os.name == "nt":

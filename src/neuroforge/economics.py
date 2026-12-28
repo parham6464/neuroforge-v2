@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import scan_project
-from .nfutil import CODE_EXTS, now, read, write_json
+from .nfutil import CODE_EXTS, now, read, safe_neuroforge_path, safe_project_state_path, write_json
 
 DEFAULT_PRICES: dict[str, dict[str, Any]] = {
     "api_call_per_1k_usd": {"value": 0.50, "low": 0.10, "high": 2.00, "unit": "per 1k API calls", "source": "illustrative_reference_default"},
@@ -341,7 +341,7 @@ def report(project_path: str | Path, *, request: str = "", inputs: dict[str, Any
     project = Path(project_path).expanduser().resolve()
     est = estimate(project, request=request, inputs=inputs, prices=prices)
     comp = compare(project, alternatives, priorities=priorities, prices=prices) if alternatives else None
-    out = project / ".neuroforge" / "econ"
+    out = safe_project_state_path(project, "econ")
     out.mkdir(parents=True, exist_ok=True)
     payload = {"ok": True, "domain": "Economics", "project": str(project), "generated_at": now(), "estimate": est, "comparison": comp, "templates_available": sorted(TRADEOFF_TEMPLATES)}
     write_json(out / "economics_report.json", payload)
@@ -369,7 +369,7 @@ def report(project_path: str | Path, *, request: str = "", inputs: dict[str, Any
         m = d.get("monthly_usd") or {}
         lines.append(f"| {d['kind']} | {d.get('status')} | {m.get('low', '—')} | {m.get('high', '—')} | {d.get('confidence')} |")
     lines += ["", "## Assumptions", ""] + [f"- {a}" for a in est["assumptions"]] + ["", "## Missing information", ""] + ([f"- {m}" for m in est["missing_information"]] or ["- None"]) + ["", "## Integrity", "", est["integrity"], ""]
-    (out / "ECONOMICS_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
+    safe_neuroforge_path(out / "ECONOMICS_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
     payload["artifacts"] = {"directory": str(out), "json": str(out / "economics_report.json"), "markdown": str(out / "ECONOMICS_REPORT.md")}
     return payload
 

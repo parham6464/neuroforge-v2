@@ -25,6 +25,8 @@ from .nfutil import (
     now,
     read,
     read_json,
+    safe_neuroforge_path,
+    safe_project_state_path,
     write_json,
 )
 
@@ -244,7 +246,7 @@ def build_graph(project_path: str | Path, *, max_nodes: int = 300, scanned: dict
         "note": "EXTRACTED edges come from resolved static imports; INFERRED edges are heuristic and carry lower confidence.",
     }
     if persist:
-        out_dir = project / ".neuroforge" / "graph"
+        out_dir = safe_project_state_path(project, "graph")
         _save_graph(out_dir, graph, scanned)
     return graph
 
@@ -257,7 +259,7 @@ def _save_graph(out_dir: Path, graph: dict[str, Any], scanned: dict[str, Any] | 
     ship = {k: v for k, v in graph.items() if k != "file_stats"}
     write_json(out_dir / "graph.json", ship)
     write_json(out_dir / "fingerprint.json", {"fingerprint": graph["fingerprint"], "files": graph["file_stats"], "generated_at": graph["generated_at"]})
-    (out_dir / "GRAPH_REPORT.md").write_text(render_report(graph), encoding="utf-8")
+    safe_neuroforge_path(out_dir / "GRAPH_REPORT.md").write_text(render_report(graph), encoding="utf-8")
 
 
 def render_report(graph: dict[str, Any]) -> str:
@@ -382,10 +384,10 @@ def blast_cone(graph: dict[str, Any], changed_files: list[str], *, depth: int = 
 
 def status(project_path: str | Path) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
-    graph_file = project / ".neuroforge" / "graph" / "graph.json"
-    fp_file = project / ".neuroforge" / "graph" / "fingerprint.json"
+    graph_file = safe_project_state_path(project, "graph") / "graph.json"
+    fp_file = safe_project_state_path(project, "graph") / "fingerprint.json"
     if not graph_file.is_file():
-        return {"ok": True, "exists": False, "stale": True, "project": str(project), "html": str(project / ".neuroforge" / "graph" / "index.html"), "note": "No causal graph has been built yet."}
+        return {"ok": True, "exists": False, "stale": True, "project": str(project), "html": str(safe_project_state_path(project, "graph") / "index.html"), "note": "No causal graph has been built yet."}
     saved_fp = read_json(fp_file, {}) or {}
     scanned = scan_project(project)
     files = [str(f).replace("\\", "/") for f in scanned["files"]]
@@ -403,7 +405,7 @@ def status(project_path: str | Path) -> dict[str, Any]:
         "project": str(project),
         "generated_at": graph.get("generated_at"),
         "stats": graph.get("stats"),
-        "html": str(project / ".neuroforge" / "graph" / "index.html"),
+        "html": str(safe_project_state_path(project, "graph") / "index.html"),
         "json": str(graph_file),
         "added": added[:50],
         "removed": removed[:50],
@@ -413,7 +415,7 @@ def status(project_path: str | Path) -> dict[str, Any]:
 
 
 def write_html(graph: dict[str, Any], output: str | Path) -> str:
-    out = Path(output).expanduser().resolve()
+    out = safe_neuroforge_path(Path(output).expanduser())
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_html(graph), encoding="utf-8")
     return str(out)
@@ -424,9 +426,9 @@ def build_and_write(project_path: str | Path, *, html: bool = True, output: str 
     graph = build_graph(project, max_nodes=max_nodes, scanned=scanned, persist=True)
     html_path = ""
     if html:
-        html_path = write_html(graph, output or (project / ".neuroforge" / "graph" / "index.html"))
+        html_path = write_html(graph, output or (safe_project_state_path(project, "graph") / "index.html"))
     graph["html"] = html_path
-    graph["json"] = str(project / ".neuroforge" / "graph" / "graph.json")
+    graph["json"] = str(safe_project_state_path(project, "graph") / "graph.json")
     return graph
 
 
@@ -458,16 +460,16 @@ def run_graph(
     if build:
         graph = build_and_write(project, html=html, output=output, max_nodes=max_nodes)
     else:
-        graph = read_json(project / ".neuroforge" / "graph" / "graph.json", None)
+        graph = read_json(safe_project_state_path(project, "graph") / "graph.json", None)
         if not graph:
             graph = build_and_write(project, html=html, output=output, max_nodes=max_nodes)
         else:
-            graph["html"] = str(project / ".neuroforge" / "graph" / "index.html")
+            graph["html"] = str(safe_project_state_path(project, "graph") / "index.html")
     candidates = list(changed_files or [])
     if diff_text:
         candidates += parse_diff_paths(diff_text)
     payload = dict(graph)
-    payload["html"] = graph.get("html") or str(output or (project / ".neuroforge" / "graph" / "index.html"))
+    payload["html"] = graph.get("html") or str(output or (safe_project_state_path(project, "graph") / "index.html"))
     if candidates:
         payload["blast"] = blast_cone(graph, candidates)
     payload["git"] = {k: v for k, v in gitops.status(project).items() if k in {"is_repo", "branch", "head", "dirty", "clean", "changes"}}

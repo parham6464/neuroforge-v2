@@ -15,7 +15,17 @@ from typing import Any
 
 from . import graph
 from .analyzer import scan_project
-from .nfutil import CODE_EXTS, CONFIG_NAMES, is_test_file, now, read, read_json, write_json
+from .nfutil import (
+    CODE_EXTS,
+    CONFIG_NAMES,
+    is_test_file,
+    now,
+    read,
+    read_json,
+    safe_neuroforge_path,
+    safe_project_state_path,
+    write_json,
+)
 
 TWIN_SCHEMA_VERSION = 2
 TWIN_BLIND_SPOTS = [
@@ -27,7 +37,7 @@ TWIN_BLIND_SPOTS = [
 
 
 def _twin_dir(project: Path) -> Path:
-    return project / ".neuroforge" / "twin"
+    return safe_project_state_path(project, "twin")
 
 
 def _file_stats(project: Path, files: list[str]) -> dict[str, dict[str, Any]]:
@@ -214,7 +224,7 @@ def _write_twin(project: Path, twin: dict[str, Any]) -> dict[str, Any]:
     ]
     lines += [f"- `{n['id']}` — {n['indegree']} incoming" for n in top] or ["- No dependency edges yet."]
     lines += ["", "## Confidence & staleness", "", "- EXTRACTED = explicit in source and statically resolved. INFERRED = heuristic relation (lower confidence).", "- Check `neuroforge twin status`; run `neuroforge twin update` when stale.", "", "## Known blind spots", ""] + [f"- {x}" for x in TWIN_BLIND_SPOTS] + [""]
-    (out / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8")
+    safe_neuroforge_path(out / "SUMMARY.md").write_text("\n".join(lines), encoding="utf-8")
     twin["outputs"] = {"json": str(out / "twin.json"), "summary": str(out / "SUMMARY.md")}
     return twin
 

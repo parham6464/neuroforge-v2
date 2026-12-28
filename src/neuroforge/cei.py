@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import csae
 from .analyzer import scan_project
-from .nfutil import clip, now, read, write_json
+from .nfutil import clip, now, read, safe_neuroforge_path, safe_project_state_path, write_json
 
 CEI_MODES = ["run", "opportunities", "themes", "events", "schedule", "aesthetic", "studio", "assets", "trends", "directions"]
 VALUE_CLASSES = ["HIGH_VALUE", "CONTEXTUALLY_USEFUL", "EXPERIMENTAL", "LOW_VALUE", "NOT_RECOMMENDED"]
@@ -868,7 +868,7 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
         raise FileNotFoundError(f"Project directory not found: {project}")
     mode = mode if mode in CEI_MODES else "run"
     profile = profile_product(project, request)
-    out_dir = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "cei"
+    out_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "cei")
     if mode == "opportunities":
         return {**discover_opportunities(project, request, profile), "mode": mode, "profile": profile}
     if mode == "themes":
@@ -925,7 +925,7 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
     dir_md += ["## Generic AI patterns to avoid", ""] + [f"- {x}" for x in directions["generic_ai_patterns_to_avoid"]]
     dir_md += ["", "## Current design fingerprint (static)", "", f"- Palette families: {', '.join(diversity['design_fingerprint']['palette_families']) or 'unknown'} · layout: {diversity['design_fingerprint']['layout_style']} · typography: {diversity['design_fingerprint']['typography_style']}", f"- Static distinctiveness heuristic: {diversity['distinctiveness']['static_score']} · overlap risk vs history: {diversity['overlap_risk_vs_history']}", f"- Generic tells detected: {len(diversity['generic_ai_tells'])}", ""] + ([f"- {x}" for x in diversity["generic_ai_tells"]] or ["- None detected statically."])
     dir_md += ["", "## Recommendations", ""] + [f"- {x}" for x in diversity["recommendations"]] + ["", "**Visual verification: not_performed.** " + diversity["limitations"][0], ""]
-    (out_dir / "DESIGN_DIRECTIONS.md").write_text("\n".join(dir_md), encoding="utf-8")
+    safe_neuroforge_path(out_dir / "DESIGN_DIRECTIONS.md").write_text("\n".join(dir_md), encoding="utf-8")
     brief = ["# Creative Brief & Experience Plan (CEI)", "", f"- Project: `{project}`", f"- Category: **{profile['product_category']}** ({profile['domain_label']}) · language: {profile['primary_language']} ({profile['direction']}) · timezone: {profile['timezone']}", f"- Audience: {profile['audience']}", f"- Recommended theme direction: `{profile['recommended_theme_direction']}`", "", "> Make every product not only functional and usable, but also beautiful, expressive, engaging, distinctive and delightful — in context. Creativity must never compromise usability, accessibility, performance, security or brand identity.", "", "## Creative opportunities (context-aware, ranked)", ""]
     for o in opportunities["opportunities"]:
         brief += [f"### {o['id']} · {o['title']} — **{o['value_class']}** (score {o['score']})", f"- Why: {o['rationale']}", f"- Component: `{o['reusable_component']}` · assets: {', '.join(o['assets_required']) or 'none'}", f"- CSAE controls: {', '.join(o['panel_controls_for_csae']) or 'none'}", f"- Accessibility: {o['accessibility']}", f"- Performance: {o['performance']}" + (f"\n- Safety: {o['safety_notes']}" if o["safety_notes"] else ""), ""]
@@ -939,9 +939,9 @@ def run_cei(project_path: str | Path, request: str = "", *, mode: str = "run", n
     brief += [f"- {f['id']} [{f['severity']}] {f['dimension']}: {f['evidence']} → {f['recommendation']}" for f in aesthetic["findings"][:15]] or ["- No static aesthetic issues detected in inspected stylesheets."]
     brief += ["", "## Creative Studio (implemented through CSAE — no second admin system)", ""] + [f"- **{m['title']}**: {', '.join(m['items'])} (permission: {m['permission']})" for m in studio["menu"]]
     brief += ["- Forbidden controls: " + "; ".join(studio["forbidden_controls"]), "- Lifecycle: " + " → ".join(studio["lifecycle"]), "", "## Asset requirements & licensing", ""] + [f"- `{a['role']}`: {', '.join(a.get('formats', []))}; budget {a.get('size_budget_kb', '—')} KB; lazy={a.get('lazy_load')}; alt required={a.get('alt_text_required', False)}" for a in assets["assets"]] + [f"- Licensing rule: {assets['licensing_policy']['rule']}", "", "## Trend evaluation", "", f"- Trends evaluated: {trend_eval['trend_count']} (unverified entries are never claimed as popular). Evaluate candidates with `neuroforge knowledge` citations before implementation.", "", "## Limitations", ""] + [f"- {x}" for x in aesthetic["limitations"]] + ["- Opportunities/themes/events are engineering proposals, not implemented features; activation requires owner approval and real browser/accessibility verification."]
-    (out_dir / "CREATIVE_BRIEF.md").write_text("\n".join(brief) + "\n", encoding="utf-8")
-    (out_dir / "AESTHETIC_QUALITY_REPORT.md").write_text("# Aesthetic Quality Report (static baseline)\n\n" + "\n".join(f"- **{k}**: {v['status']} — {v['note']}" for k, v in aesthetic["dimensions"].items()) + "\n\n## Findings\n\n" + ("\n".join(f"- {f['id']} [{f['severity']}] {f['dimension']}: {f['evidence']} → {f['recommendation']}" for f in aesthetic["findings"]) or "- None detected statically.") + "\n\n**Visual verification: not_performed.** " + " ".join(aesthetic["limitations"]) + "\n", encoding="utf-8")
-    (out_dir / "ASSET_PLAN.md").write_text("# Creative Asset Plan\n\n" + "\n".join(f"- **{a['role']}** ({a['type']}): formats {', '.join(a.get('formats', []))}; budget {a.get('size_budget_kb', '—')} KB; lazy={a.get('lazy_load')}; alt required={a.get('alt_text_required', False)}; {a.get('notes', '')}" for a in assets["assets"]) + "\n\n## Licensing\n\n" + assets["licensing_policy"]["rule"] + "\n", encoding="utf-8")
+    safe_neuroforge_path(out_dir / "CREATIVE_BRIEF.md").write_text("\n".join(brief) + "\n", encoding="utf-8")
+    safe_neuroforge_path(out_dir / "AESTHETIC_QUALITY_REPORT.md").write_text("# Aesthetic Quality Report (static baseline)\n\n" + "\n".join(f"- **{k}**: {v['status']} — {v['note']}" for k, v in aesthetic["dimensions"].items()) + "\n\n## Findings\n\n" + ("\n".join(f"- {f['id']} [{f['severity']}] {f['dimension']}: {f['evidence']} → {f['recommendation']}" for f in aesthetic["findings"]) or "- None detected statically.") + "\n\n**Visual verification: not_performed.** " + " ".join(aesthetic["limitations"]) + "\n", encoding="utf-8")
+    safe_neuroforge_path(out_dir / "ASSET_PLAN.md").write_text("# Creative Asset Plan\n\n" + "\n".join(f"- **{a['role']}** ({a['type']}): formats {', '.join(a.get('formats', []))}; budget {a.get('size_budget_kb', '—')} KB; lazy={a.get('lazy_load')}; alt required={a.get('alt_text_required', False)}; {a.get('notes', '')}" for a in assets["assets"]) + "\n\n## Licensing\n\n" + assets["licensing_policy"]["rule"] + "\n", encoding="utf-8")
     artifacts = {"directory": str(out_dir), "brief_md": str(out_dir / "CREATIVE_BRIEF.md"), "brief_json": str(out_dir / "CREATIVE_BRIEF.json"), "theme_pack": str(out_dir / "THEME_PACK.json"), "event_calendar": str(out_dir / "EVENT_CALENDAR.json"), "studio_plan": str(out_dir / "CREATIVE_STUDIO_PLAN.json"), "aesthetic_md": str(out_dir / "AESTHETIC_QUALITY_REPORT.md"), "aesthetic_json": str(out_dir / "AESTHETIC_QUALITY_REPORT.json"), "asset_plan": str(out_dir / "ASSET_PLAN.json"), "trend_eval": str(out_dir / "TREND_EVALUATION.json"), "design_directions_md": str(out_dir / "DESIGN_DIRECTIONS.md"), "design_directions_json": str(out_dir / "DESIGN_DIRECTIONS.json")}
     return {
         "ok": True, "domain": "CEI", "mode": "run", "project": str(project), "generated_at": now(), "profile": profile,

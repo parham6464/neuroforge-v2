@@ -18,7 +18,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import __version__, trust
-from .nfutil import write_json
+from .nfutil import safe_project_state_path, write_json
 from .security import security_scan
 
 DEFAULT_TIMEOUT = 300
@@ -374,7 +374,7 @@ def run_verify(
         summary = "All required checks ran and passed; no high/critical static security finding."
 
     duration_ms = int((time.perf_counter() - started) * 1000)
-    evidence_dir = project / ".neuroforge" / "evidence"
+    evidence_dir = safe_project_state_path(project, "evidence")
     evidence_dir.mkdir(parents=True, exist_ok=True)
     safe_label = re.sub(r"[^A-Za-z0-9_.-]+", "-", label or "verify").strip("-") or "verify"
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -402,7 +402,7 @@ def run_verify(
         "note": "A required missing/skipped check is INCOMPLETE, never PASS. Browser checks are an HTTP smoke unless a real browser audit was run separately.",
     }
     write_json(evidence_file, payload)
-    state_path = project / ".neuroforge" / "state.json"
+    state_path = safe_project_state_path(project, "state.json")
     if state_path.is_file():
         try:
             state = json.loads(state_path.read_text(encoding="utf-8"))

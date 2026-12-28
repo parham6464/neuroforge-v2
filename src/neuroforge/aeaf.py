@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .nfutil import safe_neuroforge_path, safe_project_state_path
+
 AEAF_MODES = ("NORMAL", "DIVERGENT", "RESET", "EXPERIMENTAL", "CONVERGENT", "ESCALATION")
 STRATEGY_LEVELS = (
     "parameter",
@@ -782,7 +784,7 @@ def revisit_strategy(
 
 
 def aeaf_dir(project_path: str | Path) -> Path:
-    return Path(project_path).expanduser().resolve() / ".neuroforge" / "aeaf"
+    return safe_project_state_path(project_path, "aeaf")
 
 
 def save_state(project_path: str | Path, state: dict[str, Any], task_id: str | None = None) -> dict[str, Any]:
@@ -792,9 +794,9 @@ def save_state(project_path: str | Path, state: dict[str, Any], task_id: str | N
     state["updated_at"] = _now()
     folder = aeaf_dir(project)
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{tid}.json"
+    path = safe_neuroforge_path(folder / f"{tid}.json")
     path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (folder / "latest.json").write_text(json.dumps({"task_id": tid, "path": str(path), "updated_at": state["updated_at"]}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    safe_neuroforge_path(folder / "latest.json").write_text(json.dumps({"task_id": tid, "path": str(path), "updated_at": state["updated_at"]}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {"ok": True, "task_id": tid, "path": str(path), "project": str(project)}
 
 
@@ -805,7 +807,7 @@ def load_state(project_path: str | Path, task_id: str = "default") -> dict[str, 
         if latest is None:
             raise FileNotFoundError("No AEAF exploration state found.")
         return latest
-    path = folder / f"{_slug(task_id)}.json"
+    path = safe_neuroforge_path(folder / f"{_slug(task_id)}.json")
     if not path.is_file():
         raise FileNotFoundError(f"AEAF exploration state not found: {task_id}")
     return json.loads(path.read_text(encoding="utf-8"))
@@ -813,13 +815,16 @@ def load_state(project_path: str | Path, task_id: str = "default") -> dict[str, 
 
 def load_latest_state(project_path: str | Path) -> dict[str, Any] | None:
     folder = aeaf_dir(project_path)
-    pointer = folder / "latest.json"
+    pointer = safe_neuroforge_path(folder / "latest.json")
     if pointer.is_file():
         try:
             data = json.loads(pointer.read_text(encoding="utf-8"))
-            path = Path(str(data.get("path") or ""))
-            if not path.is_file():
-                path = folder / f"{_slug(str(data.get('task_id') or 'default'))}.json"
+            candidate = Path(str(data.get("path") or ""))
+            try:
+                candidate.resolve(strict=False).relative_to(folder.resolve())
+                path = safe_neuroforge_path(candidate)
+            except (OSError, RuntimeError, ValueError):
+                path = safe_neuroforge_path(folder / f"{_slug(str(data.get('task_id') or 'default'))}.json")
             if path.is_file():
                 return json.loads(path.read_text(encoding="utf-8"))
         except Exception:
@@ -829,7 +834,7 @@ def load_latest_state(project_path: str | Path) -> dict[str, Any] | None:
     if not files:
         return None
     try:
-        return json.loads(max(files, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8"))
+        return json.loads(safe_neuroforge_path(max(files, key=lambda p: p.stat().st_mtime)).read_text(encoding="utf-8"))
     except Exception:
         return None
 

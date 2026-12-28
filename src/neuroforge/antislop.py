@@ -22,6 +22,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .nfutil import safe_neuroforge_path, safe_project_state_path
+
 ANTISLOP_VERSION = "1.0.0"
 ANTISLOP_MODES = ("audit", "rules", "status")
 UPSTREAM = {
@@ -361,7 +363,7 @@ def audit_project(
         f"{counts['high']} HIGH, {counts['medium']} medium, {counts['low']} low findings across {len(files)} UI files. "
         + ("Static filter passed; this does not claim visual perfection." if gate == "PASS" else "Fix every HIGH finding before calling the UI done.")
     )
-    artifact_dir = Path(output_dir).expanduser().resolve() if output_dir else root / ".neuroforge" / "antislop"
+    artifact_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(root, "antislop")
     artifact_dir.mkdir(parents=True, exist_ok=True)
     report = {
         "ok": gate == "PASS",
@@ -380,7 +382,7 @@ def audit_project(
         "artifacts": {"directory": str(artifact_dir), "json": str(artifact_dir / "audit.json"), "markdown": str(artifact_dir / "ANTISLOP_REPORT.md")},
         "limits": "Static scan inspects source declarations only; rendered contrast, overflow, focus order and visual judgement require real browser evidence (--browser-report).",
     }
-    (artifact_dir / "audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_neuroforge_path(artifact_dir / "audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     lines = [
         "# Anti-Slop UI Review (NF-24)",
         "",
@@ -403,7 +405,7 @@ def audit_project(
         if item.get("snippet"):
             lines.append(f"- Snippet: `{item['snippet']}`")
         lines.append("")
-    (artifact_dir / "ANTISLOP_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
+    safe_neuroforge_path(artifact_dir / "ANTISLOP_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
     return report
 
 
@@ -441,7 +443,7 @@ def run_antislop(
     if mode == "rules":
         return rules_payload()
     if mode == "status":
-        report_path = root / ".neuroforge" / "antislop" / "audit.json"
+        report_path = safe_project_state_path(root, "antislop", "audit.json")
         if not report_path.is_file():
             return {"ok": True, "status": "not_run", "domain": "NF-24", "upstream": UPSTREAM, "command": "neuroforge antislop audit --project <path> --json"}
         report = json.loads(report_path.read_text(encoding="utf-8"))

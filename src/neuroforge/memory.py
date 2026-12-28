@@ -5,13 +5,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .nfutil import safe_neuroforge_path, safe_project_state_path
+
 
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def memory_root(project_path: str | Path) -> Path:
-    return Path(project_path).expanduser().resolve() / ".neuroforge" / "memory"
+    return safe_project_state_path(project_path, "memory")
 
 
 def ensure_memory(project_path: str | Path) -> Path:
@@ -45,7 +47,7 @@ def add_memory(project_path: str | Path, kind: str, title: str, content: str, *,
     else:
         rel = f"{folder}/{stamp}-{_slug(title)}.md"
         doc_id = f"{folder}-{stamp}"
-    path = root / rel
+    path = safe_neuroforge_path(root / rel)
     tags_text = ", ".join(tags or [])
     text = (
         "---\n"
@@ -71,7 +73,10 @@ def list_memory(project_path: str | Path) -> list[dict[str, Any]]:
         return []
     items: list[dict[str, Any]] = []
     for path in sorted(root.rglob("*.md")):
-        text = path.read_text(encoding="utf-8", errors="replace")
+        try:
+            text = safe_neuroforge_path(path).read_text(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            continue
         title_match = re.search(r"^#\s+(.+)$", text, re.M)
         id_match = re.search(r"^id:\s*(.+)$", text, re.M)
         date_match = re.search(r"^date:\s*(.+)$", text, re.M)

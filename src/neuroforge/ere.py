@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import CODE_EXTS, iter_project_files
+from .nfutil import safe_neuroforge_path, safe_project_state_path
 
 ERE_MODES = ("inventory", "contracts", "schema", "risk", "plan", "deprecation", "run")
 RISK_LEVELS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
@@ -2035,7 +2036,7 @@ def release_plan(
 
 
 def _deprecation_path(project: Path) -> Path:
-    return project / ".neuroforge" / "ere" / "deprecations.json"
+    return safe_project_state_path(project, "ere", "deprecations.json")
 
 
 def _load_deprecations(project: Path) -> dict[str, Any]:
@@ -2228,8 +2229,8 @@ def write_ere_artifacts(output_dir: str | Path, bundle: dict[str, Any]) -> dict[
         stem = name[:-3]
         md_path = out / name
         json_path = out / f"{stem}.json"
-        md_path.write_text(markdown.rstrip() + "\n", encoding="utf-8")
-        json_path.write_text(json.dumps(payloads.get(stem), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        safe_neuroforge_path(md_path).write_text(markdown.rstrip() + "\n", encoding="utf-8")
+        safe_neuroforge_path(json_path).write_text(json.dumps(payloads.get(stem), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         md_paths[stem] = str(md_path)
         json_paths[stem] = str(json_path)
     return {"directory": str(out), "markdown": md_paths, "json": json_paths}
@@ -2324,7 +2325,7 @@ def run_ere(
     if not plan.get("workflow_required") or "inventory" not in plan or not isinstance(plan.get("inventory"), dict) or "versions" not in plan["inventory"]:
         plan["inventory"] = build_inventory(project)
     if output_dir is None:
-        output_dir = project / ".neuroforge" / "ere"
+        output_dir = safe_project_state_path(project, "ere")
     plan["artifacts"] = write_ere_artifacts(output_dir, plan)
     return plan
 

@@ -45,6 +45,7 @@ from .mcp import main as mcp_main
 from .mcp import tech_recommend
 from .memory import add_memory, list_memory, search_memory
 from .missions import create_mission, mission_status, protected_paths, resume_mission
+from .nfutil import safe_neuroforge_path, safe_project_state_path
 from .paths import workspace_root
 from .planner import build_plan, plan_summary_text
 from .project import (
@@ -1021,7 +1022,7 @@ def main(argv: list[str] | None = None) -> int:
                 payload = pxi.validation_plan(project, args.request or "", product, opps, audit)
                 human = f"PXI validation plan: methods={', '.join(m['method'] for m in payload['methods'])} · executed=0"
             else:
-                out_dir = args.out or str(project / ".neuroforge" / "pxi")
+                out_dir = args.out or str(safe_project_state_path(project, "pxi"))
                 payload = pxi.run_pxi(project, args.request or "", mode="full", measurements=measurements, output_dir=out_dir, research_notes=args.research_note or None)
                 human = f"PXI {payload['product']['category']} · opportunities={payload['total_opportunities']} · deferred={payload['deferred_count']} · audit={payload['audit']['overall_status']} · artifacts={payload['artifacts']['directory']}"
             _emit(payload, as_json, human)
@@ -1587,11 +1588,14 @@ def main(argv: list[str] | None = None) -> int:
                 code = 1
         elif cmd == "research":
             project = _require_project(args.project)
-            folder = project / ".neuroforge" / "research"
+            folder = safe_project_state_path(project, "research")
             items = []
             if folder.is_dir():
                 for path in sorted(folder.glob("*.md")):
-                    text = path.read_text(encoding="utf-8", errors="replace")
+                    try:
+                        text = safe_neuroforge_path(path).read_text(encoding="utf-8", errors="replace")
+                    except (OSError, ValueError):
+                        continue
                     if args.query and args.query.lower() not in text.lower():
                         continue
                     items.append({"title": path.stem, "path": str(path), "excerpt": " ".join(text.split())[:400]})
