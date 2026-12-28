@@ -11,6 +11,8 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 from . import gitops, security
@@ -703,7 +705,7 @@ def audit_product(project_path: str | Path, request: str = "", *, write: bool = 
     }
     audit["readiness"] = product_readiness(audit)
     if write:
-        out_dir = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "peig"
+        out_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "peig")
         audit["artifacts"] = write_peig_artifacts(out_dir, audit, project, request)
     return audit
 
@@ -865,7 +867,7 @@ def write_peig_artifacts(out_dir: Path, audit: dict[str, Any], project: Path, re
 def run_peig(project_path: str | Path, request: str = "", *, mode: str = "run", output_dir: str | Path | None = None) -> dict[str, Any]:
     project = Path(project_path).expanduser().resolve()
     mode = mode if mode in PEIG_MODES else "run"
-    out_dir = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "peig"
+    out_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "peig")
     if mode == "policy":
         policy = build_policy(project, request)
         out_dir.mkdir(parents=True, exist_ok=True)
