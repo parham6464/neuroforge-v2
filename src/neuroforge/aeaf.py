@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .nfutil import safe_project_state_path
+
 AEAF_MODES = ("NORMAL", "DIVERGENT", "RESET", "EXPERIMENTAL", "CONVERGENT", "ESCALATION")
 STRATEGY_LEVELS = (
     "parameter",
@@ -782,7 +784,7 @@ def revisit_strategy(
 
 
 def aeaf_dir(project_path: str | Path) -> Path:
-    return Path(project_path).expanduser().resolve() / ".neuroforge" / "aeaf"
+    return safe_project_state_path(project_path, "aeaf")
 
 
 def save_state(project_path: str | Path, state: dict[str, Any], task_id: str | None = None) -> dict[str, Any]:
