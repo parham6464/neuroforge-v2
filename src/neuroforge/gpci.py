@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import gvei
-from .nfutil import clip, now, read, read_json, walk_files, write_json, safe_project_state_path
+from .nfutil import clip, now, read, read_json, safe_project_state_path, walk_files, write_json
 
 GPCI_MODES = ["run", "discover", "features", "requirements", "dependencies", "assess", "verify"]
 
