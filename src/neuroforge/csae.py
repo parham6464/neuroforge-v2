@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 from .analyzer import scan_project
@@ -584,7 +586,7 @@ def run_csae(project_path: str | Path, request: str = "", *, mode: str = "run", 
     if not project.is_dir():
         raise FileNotFoundError(f"Project directory not found: {project}")
     mode = mode if mode in CSAE_MODES else "run"
-    out_dir = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "csae"
+    out_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "csae")
     if mode == "classify":
         payload = classify_change(change or request, detect_category(request, [])["category"])
         payload["mode"] = mode
