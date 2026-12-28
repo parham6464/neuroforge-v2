@@ -15,7 +15,17 @@ from typing import Any
 
 from . import graph
 from .analyzer import scan_project
-from .nfutil import CODE_EXTS, CONFIG_NAMES, is_test_file, now, read, read_json, safe_neuroforge_path, safe_project_state_path, write_json
+from .nfutil import (
+    CODE_EXTS,
+    CONFIG_NAMES,
+    is_test_file,
+    now,
+    read,
+    read_json,
+    safe_neuroforge_path,
+    safe_project_state_path,
+    write_json,
+)
 
 TWIN_SCHEMA_VERSION = 2
 TWIN_BLIND_SPOTS = [
