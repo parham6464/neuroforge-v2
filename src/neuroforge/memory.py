@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .nfutil import safe_project_state_path
+from .nfutil import safe_neuroforge_path, safe_project_state_path
 
 
 def _now() -> str:
@@ -47,7 +47,7 @@ def add_memory(project_path: str | Path, kind: str, title: str, content: str, *,
     else:
         rel = f"{folder}/{stamp}-{_slug(title)}.md"
         doc_id = f"{folder}-{stamp}"
-    path = root / rel
+    path = safe_neuroforge_path(root / rel)
     tags_text = ", ".join(tags or [])
     text = (
         "---\n"
