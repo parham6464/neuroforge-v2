@@ -155,9 +155,50 @@ def fingerprint(project: Path, rels: Iterable[str] | None = None) -> tuple[str, 
     return digest, stats
 
 
+def safe_project_state_path(project: str | Path, *parts: str | Path) -> Path:
+    """Return a project-local .neuroforge path, rejecting symlink/junction escapes."""
+    root = Path(project).expanduser().resolve()
+    state_root = root / ".neuroforge"
+    if state_root.is_symlink() or state_root.resolve(strict=False) != state_root:
+        raise ValueError("Project .neuroforge state directory must not be a symlink or junction.")
+    if state_root.exists() and not state_root.is_dir():
+        raise ValueError("Project .neuroforge state path exists but is not a directory.")
+    target = state_root
+    for raw_part in parts:
+        part_path = Path(raw_part)
+        if part_path.is_absolute() or any(part in {"", ".", ".."} for part in part_path.parts):
+            raise ValueError("Project state paths must use safe relative components.")
+        for component in part_path.parts:
+            target = target / component
+            if target.is_symlink() or target.resolve(strict=False) != target:
+                raise ValueError(f"Project state path contains a symlink or junction: {target}")
+    return target
+
+
+def _validate_neuroforge_path(path: Path) -> Path:
+    """Reject any existing symlink/junction below a .neuroforge path before I/O."""
+    absolute = Path(os.path.abspath(Path(path)))
+    try:
+        index = absolute.parts.index(".neuroforge")
+    except ValueError:
+        return absolute
+    state_root = Path(*absolute.parts[: index + 1])
+    project_root = state_root.parent
+    if state_root.is_symlink() or state_root.resolve(strict=False) != state_root:
+        raise ValueError("Project .neuroforge state directory must not be a symlink or junction.")
+    if not state_root.resolve(strict=False).is_relative_to(project_root.resolve()):
+        raise ValueError("Project .neuroforge state directory escapes the project root.")
+    cursor = state_root
+    for component in absolute.parts[index + 1 :]:
+        cursor = cursor / component
+        if cursor.is_symlink() or cursor.resolve(strict=False) != cursor:
+            raise ValueError(f"Project state path contains a symlink or junction: {cursor}")
+    return absolute
+
+
 def write_json(path: Path, data: Any) -> str:
     """Atomically replace a JSON document while serializing writers across processes."""
-    path = Path(path)
+    path = _validate_neuroforge_path(Path(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
@@ -180,6 +221,7 @@ def write_json(path: Path, data: Any) -> str:
 
 def read_json(path: Path, default: Any = None) -> Any:
     try:
+        path = _validate_neuroforge_path(Path(path))
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return default
@@ -227,6 +269,7 @@ def _append_jsonl_process_lock(path: Path):
 
 def append_jsonl(path: Path, record: dict[str, Any]) -> None:
     """Append one complete JSONL record, serialized across threads and processes."""
+    path = _validate_neuroforge_path(Path(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     with _APPEND_JSONL_THREAD_LOCK, _append_jsonl_process_lock(path):
         with path.open("a", encoding="utf-8", newline="\n") as handle:
@@ -238,6 +281,7 @@ def read_jsonl(path: Path, limit: int = 5000) -> list[dict[str, Any]]:
     """Read only the newest ``limit`` valid JSON objects with bounded line-buffer memory."""
     from collections import deque
 
+    path = _validate_neuroforge_path(Path(path))
     bounded_limit = max(0, int(limit))
     if bounded_limit == 0 or not path.is_file():
         return []
