@@ -573,6 +573,28 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             op = {"op": "DROP_OBJECT", "object_type": object_type, "line": line, "destructive": "cascade" in low, "risk": "HIGH", "reason": "unclassified DROP statement; treated as high risk until its database-specific effects are reviewed"}
         if not op and re.match(r"^\s*alter\s+", low):
             op = {"op": "UNCLASSIFIED_ALTER", "line": line, "destructive": bool(re.search(r"\b(?:drop|truncate)\b", low)), "risk": "HIGH", "reason": "unclassified ALTER statement; schema changes must not silently fall through as low risk"}
+        if not op and re.match(r"^\s*rename\s+table\b", low):
+            rename_match = re.match(r"^\s*rename\s+table\s+[`"\[]?([\w.]+)[`"\]]?\s+to\s+[`"\[]?([\w.]+)", low)
+            op = {
+                "op": "RENAME_TABLE",
+                "table": rename_match.group(1) if rename_match else "",
+                "new_table": rename_match.group(2) if rename_match else "",
+                "line": line,
+                "destructive": False,
+                "risk": "HIGH",
+                "reason": "renames a table and can break existing application queries and integrations",
+            }
+        if not op and re.match(r"^\s*create\s+or\s+replace\b", low):
+            object_match = re.match(r"^\s*create\s+or\s+replace\s+([a-z_]+)", low)
+            object_type = object_match.group(1).upper() if object_match else "UNKNOWN"
+            op = {
+                "op": "CREATE_OR_REPLACE_OBJECT",
+                "object_type": object_type,
+                "line": line,
+                "destructive": False,
+                "risk": "HIGH",
+                "reason": "replaces an existing database object and may change behavior or compatibility for current consumers",
+            }
         if not op:
             op = {"op": "OTHER_SQL", "line": line, "destructive": False, "risk": "LOW", "reason": "no destructive DDL pattern detected"}
         additional_ops: list[dict[str, Any]] = []
