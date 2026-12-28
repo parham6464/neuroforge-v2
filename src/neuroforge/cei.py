@@ -16,13 +16,12 @@ import re
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
-from .nfutil import safe_project_state_path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import csae
 from .analyzer import scan_project
-from .nfutil import clip, now, read, write_json
+from .nfutil import clip, now, read, write_json, safe_project_state_path
 
 CEI_MODES = ["run", "opportunities", "themes", "events", "schedule", "aesthetic", "studio", "assets", "trends", "directions"]
 VALUE_CLASSES = ["HIGH_VALUE", "CONTEXTUALLY_USEFUL", "EXPERIMENTAL", "LOW_VALUE", "NOT_RECOMMENDED"]
