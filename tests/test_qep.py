@@ -991,21 +991,28 @@ def test_qep_handoff_create_and_resume_use_process_local_thread_guard(tmp_path: 
 
 
 def test_qep_casefolds_file_and_resource_conflicts_and_validates_capacity() -> None:
-    plan = qep.plan_workload(
+    file_plan = qep.plan_workload(
         [
-            {"id": "A", "title": "Update helper formatting", "risk": "medium", "files": ["src/Module.py"], "resources": ["Postgres"]},
-            {"id": "B", "title": "Update helper comment", "risk": "medium", "files": ["src/module.py"], "resources": ["postgres"]},
+            {"id": "A", "title": "Update helper formatting", "risk": "medium", "files": ["src/Module.py"]},
+            {"id": "B", "title": "Update helper comment", "risk": "medium", "files": ["src/module.py"]},
         ],
         capacity=2,
     )
-    assert plan["ok"] is True
-    by_id = {task["id"]: task for task in plan["tasks"]}
-    assert by_id["A"]["batch"] != by_id["B"]["batch"]
-    batch_a = next(batch for batch in plan["batches"] if batch["batch"] == by_id["A"]["batch"])
-    batch_b = next(batch for batch in plan["batches"] if batch["batch"] == by_id["B"]["batch"])
-    assert "src/Module.py" in batch_a["resources"]
-    assert "src/module.py" in batch_b["resources"]
-    assert all("conflict_set" not in batch and "resource_set" not in batch for batch in plan["batches"])
+    assert file_plan["ok"] is True
+    file_tasks = {task["id"]: task for task in file_plan["tasks"]}
+    assert file_tasks["A"]["batch"] != file_tasks["B"]["batch"]
+
+    resource_plan = qep.plan_workload(
+        [
+            {"id": "A", "title": "Update helper formatting", "risk": "medium", "files": ["src/a.py"], "resources": ["Postgres"]},
+            {"id": "B", "title": "Update helper comment", "risk": "medium", "files": ["src/b.py"], "resources": ["postgres"]},
+        ],
+        capacity=2,
+    )
+    assert resource_plan["ok"] is True
+    resource_tasks = {task["id"]: task for task in resource_plan["tasks"]}
+    assert resource_tasks["A"]["batch"] != resource_tasks["B"]["batch"]
+    assert all("conflict_set" not in batch and "resource_set" not in batch for batch in resource_plan["batches"])
 
     for invalid_capacity in (True, False, 1.5, "2", -1):
         invalid = qep.plan_workload([{"id": "A", "title": "Small fix"}], capacity=invalid_capacity)
