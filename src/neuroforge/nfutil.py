@@ -155,11 +155,24 @@ def fingerprint(project: Path, rels: Iterable[str] | None = None) -> tuple[str, 
     return digest, stats
 
 
+def _is_symlink_or_junction(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    if os.name == "nt":
+        try:
+            metadata = path.lstat()
+        except FileNotFoundError:
+            return False
+        reparse_attribute = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        return bool(getattr(metadata, "st_file_attributes", 0) & reparse_attribute)
+    return False
+
+
 def safe_project_state_path(project: str | Path, *parts: str | Path) -> Path:
     """Return a project-local .neuroforge path, rejecting symlink/junction escapes."""
     root = Path(project).expanduser().resolve()
     state_root = root / ".neuroforge"
-    if state_root.is_symlink() or state_root.resolve(strict=False) != state_root:
+    if _is_symlink_or_junction(state_root):
         raise ValueError("Project .neuroforge state directory must not be a symlink or junction.")
     if state_root.exists() and not state_root.is_dir():
         raise ValueError("Project .neuroforge state path exists but is not a directory.")
@@ -170,7 +183,7 @@ def safe_project_state_path(project: str | Path, *parts: str | Path) -> Path:
             raise ValueError("Project state paths must use safe relative components.")
         for component in part_path.parts:
             target = target / component
-            if target.is_symlink() or target.resolve(strict=False) != target:
+            if _is_symlink_or_junction(target):
                 raise ValueError(f"Project state path contains a symlink or junction: {target}")
     return target
 
@@ -183,15 +196,12 @@ def _validate_neuroforge_path(path: Path) -> Path:
     except ValueError:
         return absolute
     state_root = Path(*absolute.parts[: index + 1])
-    project_root = state_root.parent
-    if state_root.is_symlink() or state_root.resolve(strict=False) != state_root:
+    if _is_symlink_or_junction(state_root):
         raise ValueError("Project .neuroforge state directory must not be a symlink or junction.")
-    if not state_root.resolve(strict=False).is_relative_to(project_root.resolve()):
-        raise ValueError("Project .neuroforge state directory escapes the project root.")
     cursor = state_root
     for component in absolute.parts[index + 1 :]:
         cursor = cursor / component
-        if cursor.is_symlink() or cursor.resolve(strict=False) != cursor:
+        if _is_symlink_or_junction(cursor):
             raise ValueError(f"Project state path contains a symlink or junction: {cursor}")
     return absolute
 
