@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .nfutil import safe_project_state_path
+from .nfutil import safe_neuroforge_path, safe_project_state_path
 
 ANTISLOP_VERSION = "1.0.0"
 ANTISLOP_MODES = ("audit", "rules", "status")
@@ -382,7 +382,7 @@ def audit_project(
         "artifacts": {"directory": str(artifact_dir), "json": str(artifact_dir / "audit.json"), "markdown": str(artifact_dir / "ANTISLOP_REPORT.md")},
         "limits": "Static scan inspects source declarations only; rendered contrast, overflow, focus order and visual judgement require real browser evidence (--browser-report).",
     }
-    (artifact_dir / "audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_neuroforge_path(artifact_dir / "audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     lines = [
         "# Anti-Slop UI Review (NF-24)",
         "",
@@ -405,7 +405,7 @@ def audit_project(
         if item.get("snippet"):
             lines.append(f"- Snippet: `{item['snippet']}`")
         lines.append("")
-    (artifact_dir / "ANTISLOP_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
+    safe_neuroforge_path(artifact_dir / "ANTISLOP_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
     return report
 
 
