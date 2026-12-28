@@ -35,9 +35,9 @@ from .analyzer import analyze_project
 from .impact import analyze_impact
 from .memory import add_memory, search_memory
 from .missions import create_mission, mission_status, resume_mission
+from .nfutil import safe_project_state_path
 from .planner import build_plan
 from .project import project_maturity
-from .nfutil import safe_project_state_path
 from .verify import run_verify
 
 PROJECT_SCHEMA = {"type": "string", "description": "Target project folder. Defaults to the server's --project or current working directory."}
