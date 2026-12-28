@@ -20,7 +20,6 @@ import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-
 from typing import Any
 
 from .nfutil import safe_project_state_path
