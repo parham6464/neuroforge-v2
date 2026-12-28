@@ -18,7 +18,16 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import scan_project
-from .nfutil import CODE_EXTS, is_test_file, now, read, read_json, safe_neuroforge_path, safe_project_state_path, write_json
+from .nfutil import (
+    CODE_EXTS,
+    is_test_file,
+    now,
+    read,
+    read_json,
+    safe_neuroforge_path,
+    safe_project_state_path,
+    write_json,
+)
 
 CLASSIFICATIONS = ["confirmed_defect", "maintenance_risk", "improvement", "subjective_preference"]
 DEPRECATED_PACKAGES = {
