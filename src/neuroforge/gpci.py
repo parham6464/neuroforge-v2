@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+
+from .nfutil import safe_project_state_path
 from typing import Any
 
 from . import gvei
@@ -615,7 +617,7 @@ def detect_feature_implementation(f: dict[str, Any], code_text: str, ctx: dict[s
 
 
 def _verification_path(project: Path) -> Path:
-    return project / ".neuroforge" / "gpci" / "verification-log.json"
+    return safe_project_state_path(project, "gpci", "verification-log.json")
 
 
 def load_verifications(project: str | Path) -> dict[str, dict[str, Any]]:
@@ -902,7 +904,7 @@ def run_gpci(project_path: str | Path, request: str = "", *, mode: str = "run", 
     summary = _summarize(matrix, ctx)
     deps_info = dependency_analysis(matrix, ctx)
     discovery = feature_discovery(ctx)
-    out_dir = Path(output_dir).expanduser().resolve() if output_dir else project / ".neuroforge" / "gpci"
+    out_dir = Path(output_dir).expanduser().resolve() if output_dir else safe_project_state_path(project, "gpci")
     out_dir.mkdir(parents=True, exist_ok=True)
     md = _matrix_md(ctx, matrix, summary, deps_info)
     (out_dir / "GAME_PRODUCT_REQUIREMENTS.md").write_text(md + "\n", encoding="utf-8")
