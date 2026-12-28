@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from .analyzer import analyze_project
-from .planner import build_plan
 from .nfutil import safe_neuroforge_path, safe_project_state_path
+from .planner import build_plan
 
 
 def _now() -> str:
