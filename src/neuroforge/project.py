@@ -65,6 +65,8 @@ def init_project(project_path: str | Path, name: str | None = None) -> dict[str,
     else:
         existing.append(".neuroforge/config.json")
     code_path = project / ".neurocode"
+    if code_path.is_symlink() or code_path.resolve(strict=False) != code_path:
+        raise ValueError("Project .neurocode file must not be a symlink or junction.")
     if not code_path.is_file():
         template = (root / "_templates" / ".neurocode.template").read_text(encoding="utf-8")
         code = template.replace("{project_name}", project_name).replace("{project_path}", str(project)).replace("{created_at}", ts)
