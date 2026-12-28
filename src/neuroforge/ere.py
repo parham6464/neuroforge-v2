@@ -503,7 +503,6 @@ def analyze_sql_text(sql: str, *, source: str = "") -> dict[str, Any]:
             match = re.search(r"^\s*drop\s+(?:user|role)\s+(?:if\s+exists\s+)?[`\"\[]?([\w@.%]+)", low)
             if match:
                 op = {"op": "DROP_PRINCIPAL", "principal": match.group(1), "line": line, "destructive": "cascade" in low, "risk": "HIGH", "reason": "drops a database user or role and changes access ownership/permissions"}
-        if not op:
         match = re.search(r"^\s*drop\s+table\s+(?:if\s+exists\s+)?[`\"\[]?([\w.]+)", low)
         if match:
             op = {"op": "DROP_TABLE", "table": match.group(1), "line": line, "destructive": True, "risk": "CRITICAL", "reason": "drops a table and its data"}
