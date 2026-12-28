@@ -46,8 +46,8 @@ flowchart LR
 ## Quick start (source)
 
 ```powershell
-cd D:\NeuroForge-v2
-python -m pip install -e .
+cd neuroforge-v2
+python -m pip install -e ".[dev]"
 python -m neuroforge version
 python -m neuroforge map --json
 python -m neuroforge route "باگ ورود کاربران را رفع کن" --json
@@ -123,7 +123,7 @@ Legacy command names are accepted. Implemented ones run; playbook-only ones retu
 
 ## Studio Beta
 
-The companion `D:\NeuroForge-Studio-Beta` repository uses this engine through the existing `NeuroForgeBridge` contract (`plan`, `analyze`, `security`, `verify`, `impact`, `deps`, `assist`, `mcp`). Existing fields remain compatible; `plan` now also returns additive `dsi`, `pesm`, `aeaf`, `pxi` and `ere` objects, `impact` returns additive `evolution_impact`, and the MCP server exposes 14 legacy-compatible tools plus `dsi`, `pesm`, `aeaf`, `pxi`, `ere`. It has its own product identity, data directory and install location so stable NeuroForge Studio stays installed beside it. See [12_capabilities/studio-integration.md](12_capabilities/studio-integration.md).
+The companion [NeuroForge Studio Beta](https://github.com/parham6464/neuroforge-studio-beta) repository uses this engine through the existing `NeuroForgeBridge` contract (`plan`, `analyze`, `security`, `verify`, `impact`, `deps`, `assist`, `mcp`). Existing fields remain compatible; `plan` now also returns additive `dsi`, `pesm`, `aeaf`, `pxi` and `ere` objects, `impact` returns additive `evolution_impact`, and the MCP server exposes the legacy-compatible tools plus the native capabilities. It has its own product identity, data directory and install location so stable NeuroForge Studio stays installed beside it. See [12_capabilities/studio-integration.md](12_capabilities/studio-integration.md).
 
 ## Tests
 
