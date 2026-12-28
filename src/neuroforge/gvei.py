@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .nfutil import clip, now, read, read_json, safe_project_state_path, write_json
+from .nfutil import clip, now, read, read_json, safe_neuroforge_path, safe_project_state_path, write_json
 
 GVEI_MODES = ["run", "intent", "reference", "bible", "engines", "gap", "plan", "validate"]
 
@@ -275,7 +275,7 @@ def update_bible(project: str | Path, patch: dict[str, Any], *, approved_by: str
     out_dir.mkdir(parents=True, exist_ok=True)
     write_json(_bible_path(project), bible)
     md = render_bible_md(bible)
-    (out_dir / "GAME_VISUAL_BIBLE.md").write_text(md, encoding="utf-8")
+    safe_neuroforge_path(out_dir / "GAME_VISUAL_BIBLE.md").write_text(md, encoding="utf-8")
     return {"ok": True, "domain": "GVEI", "bible": bible, "changed": changed, "artifacts": {"json": str(_bible_path(project)), "markdown": str(out_dir / "GAME_VISUAL_BIBLE.md")}, "note": "Visual identity is stored per project; rejected experiments are recorded with reasons and never become universal rules."}
 
 
@@ -519,7 +519,7 @@ def run_gvei(project_path: str | Path, request: str = "", *, mode: str = "run", 
     if composed:
         lines += ["", "## Reference composition (roles preserved)", ""] + [f"- **{k}**: {v['value']} (from {v['from']} / {v['from_role']})" for k, v in composed["composed"].items()] + ([f"- Conflict on {c['field']} → {c['resolution']}" for c in composed["conflicts"]] or [])
     lines += ["", "## Validation loop", ""] + [f"{i + 1}. {s}" for i, s in enumerate(plan["validation_loop"])] + ["", "**Visual verification: not_performed.** علیرغم اعمال کد، تا وقتی خروجی واقعی موتور (اسکرین‌شات قبل/بعد) بررسی نشود هیچ بهبود بصری تأیید نمی‌شود.", ""]
-    (out_dir / "GVEI_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
+    safe_neuroforge_path(out_dir / "GVEI_REPORT.md").write_text("\n".join(lines), encoding="utf-8")
     return {
         "ok": True, "domain": "GVEI", "mode": "run", "project": str(project), "generated_at": now(), "engine": {k: engine[k] for k in ("engine", "engine_name", "version", "evidence", "confidence", "details")},
         "intent": intent, "references": [{"label": r["label"], "role": r["role"], "status": r["status"]} for r in refs], "reference_composition": composed, "plan": {"engine_upgrade": plan["engine_upgrade"], "planned_actions": plan["planned_actions"], "gaps": plan["gaps"], "cheap_first": plan["cheap_first"], "do_not_assume": plan["do_not_assume"]},
