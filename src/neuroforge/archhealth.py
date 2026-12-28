@@ -16,11 +16,10 @@ import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from .nfutil import safe_project_state_path
 from typing import Any
 
 from .analyzer import scan_project
-from .nfutil import CODE_EXTS, is_test_file, now, read, read_json, write_json
+from .nfutil import CODE_EXTS, is_test_file, now, read, read_json, write_json, safe_project_state_path
 
 CLASSIFICATIONS = ["confirmed_defect", "maintenance_risk", "improvement", "subjective_preference"]
 DEPRECATED_PACKAGES = {
