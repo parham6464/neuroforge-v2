@@ -10,10 +10,10 @@ from .analyzer import analyze_project
 from .domains import discover_requirements
 from .memory import list_memory
 from .missions import latest_mission, list_missions
+from .nfutil import safe_project_state_path
 from .paths import workspace_root
 from .security import security_scan
 from .verify import _discover_test_command
-from .nfutil import safe_project_state_path
 
 
 def _now() -> str:
