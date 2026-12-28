@@ -354,7 +354,12 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
         return {"ok": False, "domain": "QEP", "error": "invalid_tasks", "errors": errors, "quality_unchanged_by_workload": True}
     ids = [t["id"] for t in normalized]
     id_set = set(ids)
-    cap = 2 if capacity is None else int(capacity)
+    if capacity is None:
+        cap = 2
+    elif isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 0:
+        return {"ok": False, "domain": "QEP", "error": "invalid_capacity", "message": "capacity must be a non-negative integer or null"}
+    else:
+        cap = capacity
 
     planned: list[dict[str, Any]] = []
     dep_errors: list[str] = []
@@ -486,20 +491,22 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
             for tid in by_level[lv]:
                 t = by_id[tid]
                 t_files = set(t["files"]) | set(t["resources"])
+                conflict_keys = {f"file:{path.casefold()}" for path in t["files"]} | {f"resource:{resource.casefold()}" for resource in t["resources"]}
                 placed = False
                 if t["risk"] != "high":
                     for b in open_batches:
                         if len(b["task_ids"]) >= cap or b["exclusive"]:
                             continue
-                        if t_files & b["resource_set"]:
+                        if conflict_keys & b["conflict_set"]:
                             continue
                         b["task_ids"].append(tid)
                         b["resource_set"] |= t_files
+                        b["conflict_set"] |= conflict_keys
                         placed = True
                         break
                 if not placed:
                     batch_no += 1
-                    b = {"batch": batch_no, "level": lv, "task_ids": [tid], "exclusive": t["risk"] == "high", "resource_set": set(t_files), "resources": sorted(t_files), "verification_checkpoint": True}
+                    b = {"batch": batch_no, "level": lv, "task_ids": [tid], "exclusive": t["risk"] == "high", "resource_set": set(t_files), "conflict_set": set(conflict_keys), "resources": sorted(t_files), "verification_checkpoint": True}
                     open_batches.append(b)
                     batches.append(b)
                 by_id[tid]["batch"] = next(b["batch"] for b in batches if tid in b["task_ids"])
@@ -509,6 +516,7 @@ def plan_workload(tasks: list[Any], *, capacity: int | None = 2) -> dict[str, An
             b["tasks"] = list(b["task_ids"])
             b["checkpoint"] = "Verify each task's own acceptance criteria before dependent batches; integration check required after a batch with shared resources."
             del b["resource_set"]
+            del b["conflict_set"]
             for tid in b["task_ids"]:
                 by_id[tid]["batch"] = b["batch"]
 
