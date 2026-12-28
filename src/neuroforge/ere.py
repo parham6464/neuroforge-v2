@@ -7,8 +7,9 @@ from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from .nfutil import safe_project_state_path
 from typing import Any
+
+from .nfutil import safe_project_state_path
 
 from .analyzer import CODE_EXTS, iter_project_files
 
